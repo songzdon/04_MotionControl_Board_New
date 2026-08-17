@@ -1,0 +1,13 @@
+# Build output
+build/
+*.o
+*.obj
+*.elf
+*.map
+*.su
+*.lst
+
+# IDE
+.vscode/
+.idea/
+*.swp
