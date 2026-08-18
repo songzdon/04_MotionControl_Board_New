@@ -485,16 +485,17 @@ static void create_page_gpio_in(void)
     lv_obj_set_flex_flow(data_area, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(data_area, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
 
-    // 输入名称：D1C, D1O, D2C, D2O, HML(归中左限位), M1A, M2A, M3A, HMR(归中右限位), E2~E8
-    const char *in_names[16] = {
+    // 输入名称：D1C, D1O, D2C, D2O, HML(归中左限位), M1A, M2A, M3A, HMR(归中右限位), E2~E7（新板无E8）
+    const char *in_names[15] = {
         "D1C", "D1O", "D2C", "D2O",
         "HML", "M1A", "M2A", "M3A",
         "HMR", "E2", "E3", "E4",
-        "E5", "E6", "E7", "E8"
+        "E5", "E6", "E7"
     };
 
-    // 每行4个，共4行（不分组）
-    for (int row = 0; row < 4; row++) {
+    // 每行4个，共4行（最后一行3个，共15路）
+    int led_idx = 0;
+    for (int row = 0; row < 4 && led_idx < 15; row++) {
         lv_obj_t *flex = lv_obj_create(data_area);
         lv_obj_add_flag(flex, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
         lv_obj_set_size(flex, 456, 50);
@@ -506,9 +507,8 @@ static void create_page_gpio_in(void)
         lv_obj_set_flex_flow(flex, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(flex, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
-        for (int c = 0; c < 4; c++) {
-            int idx = row * 4 + c;
-            CREATE_LED_LABEL(flex, in_names[idx], idx, 1);
+        for (int c = 0; c < 4 && led_idx < 15; c++, led_idx++) {
+            CREATE_LED_LABEL(flex, in_names[led_idx], led_idx, 1);
         }
     }
 
@@ -520,10 +520,6 @@ static void create_page_gpio_in(void)
     lv_obj_set_flex_flow(hint, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(hint, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     ui_ctx.hint_labels[PAGE_GPIO_IN][0] = create_hint_label(hint, "KEY0:Switch");
-    ui_ctx.hint_labels[PAGE_GPIO_IN][1] = create_hint_label(hint, "KEY1:---");
-    ui_ctx.hint_labels[PAGE_GPIO_IN][2] = create_hint_label(hint, "KEY2:---");
-    ui_ctx.hint_labels[PAGE_GPIO_IN][3] = create_hint_label(hint, "KEY3:---");
-    ui_ctx.hint_labels[PAGE_GPIO_IN][4] = create_hint_label(hint, "KEY4:---");
 
     lv_obj_add_flag(page, LV_OBJ_FLAG_HIDDEN);
 }
@@ -609,10 +605,6 @@ static void create_page_gpio_out(void)
     lv_obj_set_flex_flow(hint, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(hint, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     ui_ctx.hint_labels[PAGE_GPIO_OUT][0] = create_hint_label(hint, "KEY0:Switch");
-    ui_ctx.hint_labels[PAGE_GPIO_OUT][1] = create_hint_label(hint, "KEY1:---");
-    ui_ctx.hint_labels[PAGE_GPIO_OUT][2] = create_hint_label(hint, "KEY2:---");
-    ui_ctx.hint_labels[PAGE_GPIO_OUT][3] = create_hint_label(hint, "KEY3:---");
-    ui_ctx.hint_labels[PAGE_GPIO_OUT][4] = create_hint_label(hint, "KEY4:---");
 
     lv_obj_add_flag(page, LV_OBJ_FLAG_HIDDEN);
 }

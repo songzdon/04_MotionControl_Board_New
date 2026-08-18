@@ -279,9 +279,9 @@ void ui_update_data(void)
             }
         }
 
-        // ---- EXT 传感器（8个）：HMR=归中右限位(原E1/PC9)，E2~E8为扩展 ----
+        // ---- EXT 传感器（7个）：HMR=归中右限位(原E1/PC9)，E2~E7为扩展（新板无E8） ----
         static bool last_ext[8] = {0};
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < 7; i++) {
             if (ui_ctx.gpio_in_leds[8 + i]) {
                 bool triggered = SensorDetect_IsExtTriggered(i + 1);
                 if (triggered != last_ext[i]) {
