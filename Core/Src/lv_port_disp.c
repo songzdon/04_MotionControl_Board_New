@@ -51,7 +51,7 @@ void lv_port_disp_init(void)
 {
     disp_init();
 
-    // 显示缓冲区放片内 RAM（新板无外部 SRAM）
+    // 显示缓冲区放片内 RAM
     static lv_disp_draw_buf_t draw_buf_dsc_1;
     lv_disp_draw_buf_init(&draw_buf_dsc_1, buf_1, NULL, MY_DISP_BUF_SIZE);
 

@@ -154,21 +154,6 @@ void ui_update_data(void)
                 lv_label_set_text(pos_lbls[i], buf);
             }
         }
-        // 进度条：范围 = 运动目标(target_pulse)，位置到达目标才满格（不再实时跟随当前位置）
-        lv_obj_t *bars[3] = { ui_ctx.main_bar1, ui_ctx.main_bar2, ui_ctx.main_bar3 };
-        for (int i = 0; i < 3; i++) {
-            lv_obj_t *bar = bars[i];
-            if (!bar) continue;
-            AxisAlg_t *ax = Alg_GetAxisStatus(i);
-            int64_t target = ax ? ax->target_pulse : 0;
-            int32_t tgt = (int32_t)(target < 0 ? -target : target);
-            int32_t cur = (int32_t)(pos[i] < 0 ? -pos[i] : pos[i]);
-            if (tgt <= 0) tgt = 50000;   // 无目标时使用默认满量程
-            if (cur > tgt) cur = tgt;
-            lv_bar_set_range(bar, 0, tgt);
-            lv_bar_set_value(bar, cur, LV_ANIM_OFF);
-        }
-
         // 速度
         for (int i = 0; i < 3; i++) {
             lv_obj_t *lbl = (i == 0) ? ui_ctx.main_speed1_label :

@@ -66,9 +66,6 @@ typedef struct {
     lv_obj_t *main_pos1_label;
     lv_obj_t *main_pos2_label;
     lv_obj_t *main_pos3_label;
-    lv_obj_t *main_bar1;
-    lv_obj_t *main_bar2;
-    lv_obj_t *main_bar3;
 
     // 速度数据
     lv_obj_t *main_speed1_label;

@@ -41,7 +41,7 @@ static lv_obj_t* create_hint_label(lv_obj_t *parent, const char *text)
     lv_obj_t *label = lv_label_create(parent);
     lv_label_set_text(label, text);
     lv_obj_set_style_text_color(label, lv_color_hex(0xFFFFFF), 0);
-    lv_obj_set_style_text_font(label, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_font(label, &lv_font_montserrat_14, 0);
     lv_obj_set_style_pad_left(label, 2, 0);
     lv_obj_set_style_pad_right(label, 2, 0);
     return label;
@@ -72,7 +72,7 @@ static void create_page_main(void)
     lv_obj_t *title = lv_label_create(header);
     lv_label_set_text(title, "Drone Nest v1.0");
     lv_obj_set_style_text_color(title, lv_color_hex(0xFFFFFF), 0);
-    lv_obj_set_style_text_font(title, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_font(title, &lv_font_montserrat_14, 0);
 
     // 状态 LED + 标签
     lv_obj_t *status_container = lv_obj_create(header);
@@ -94,7 +94,7 @@ static void create_page_main(void)
     ui_ctx.main_uptime_label = lv_label_create(header);
     lv_label_set_text(ui_ctx.main_uptime_label, "UP 00:00:00");
     lv_obj_set_style_text_color(ui_ctx.main_uptime_label, lv_color_hex(0xCCCCCC), 0);
-    lv_obj_set_style_text_font(ui_ctx.main_uptime_label, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_font(ui_ctx.main_uptime_label, &lv_font_montserrat_14, 0);
 
     // ---- 状态行 (急停 + 故障) ----
     lv_obj_t *status_row = lv_obj_create(page);
@@ -139,7 +139,7 @@ static void create_page_main(void)
 
     lv_obj_t *lbl_pos_title = lv_label_create(col_left);
     lv_label_set_text(lbl_pos_title, "POSITION");
-    lv_obj_set_style_text_font(lbl_pos_title, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_font(lbl_pos_title, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(lbl_pos_title, lv_color_hex(0x888888), 0);
 
     // M1 位置 + 进度条
@@ -147,30 +147,15 @@ static void create_page_main(void)
     lv_label_set_text(ui_ctx.main_pos1_label, "M1: 0");
     lv_obj_set_style_text_font(ui_ctx.main_pos1_label, &lv_font_montserrat_14, 0);
 
-    ui_ctx.main_bar1 = lv_bar_create(col_left);
-    lv_obj_set_size(ui_ctx.main_bar1, 200, 8);
-    lv_bar_set_range(ui_ctx.main_bar1, 0, 50000);
-    lv_bar_set_value(ui_ctx.main_bar1, 0, LV_ANIM_ON);
-
     // M2 位置 + 进度条
     ui_ctx.main_pos2_label = lv_label_create(col_left);
     lv_label_set_text(ui_ctx.main_pos2_label, "M2: 0");
     lv_obj_set_style_text_font(ui_ctx.main_pos2_label, &lv_font_montserrat_14, 0);
 
-    ui_ctx.main_bar2 = lv_bar_create(col_left);
-    lv_obj_set_size(ui_ctx.main_bar2, 200, 8);
-    lv_bar_set_range(ui_ctx.main_bar2, 0, 50000);
-    lv_bar_set_value(ui_ctx.main_bar2, 0, LV_ANIM_ON);
-
     // M3 位置 + 进度条
     ui_ctx.main_pos3_label = lv_label_create(col_left);
     lv_label_set_text(ui_ctx.main_pos3_label, "M3: 0");
     lv_obj_set_style_text_font(ui_ctx.main_pos3_label, &lv_font_montserrat_14, 0);
-
-    ui_ctx.main_bar3 = lv_bar_create(col_left);
-    lv_obj_set_size(ui_ctx.main_bar3, 200, 8);
-    lv_bar_set_range(ui_ctx.main_bar3, 0, 50000);
-    lv_bar_set_value(ui_ctx.main_bar3, 0, LV_ANIM_ON);
 
     // 右列：速度
     lv_obj_t *col_right = lv_obj_create(data_area);
@@ -185,7 +170,7 @@ static void create_page_main(void)
 
     lv_obj_t *lbl_speed_title = lv_label_create(col_right);
     lv_label_set_text(lbl_speed_title, "SPEED (PPS)");
-    lv_obj_set_style_text_font(lbl_speed_title, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_font(lbl_speed_title, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(lbl_speed_title, lv_color_hex(0x888888), 0);
 
     ui_ctx.main_speed1_label = lv_label_create(col_right);
@@ -278,7 +263,7 @@ static void create_page_param(void)
     lv_obj_t *title = lv_label_create(header);
     lv_label_set_text(title, "Parameters");
     lv_obj_set_style_text_color(title, lv_color_hex(0xFFFFFF), 0);
-    lv_obj_set_style_text_font(title, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_font(title, &lv_font_montserrat_14, 0);
 
     // ---- 参数列表（可滚动） ----
     lv_obj_t *param_area = lv_obj_create(page);
@@ -380,7 +365,7 @@ static void create_page_fault(void)
     lv_obj_t *title = lv_label_create(header);
     lv_label_set_text(title, "Fault Diagnosis");
     lv_obj_set_style_text_color(title, lv_color_hex(0xFFFFFF), 0);
-    lv_obj_set_style_text_font(title, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_font(title, &lv_font_montserrat_14, 0);
 
     // 故障信息（简化）
     lv_obj_t *fault_area = lv_obj_create(page);
@@ -421,25 +406,19 @@ static void create_page_fault(void)
 
 #define CREATE_LED_LABEL(parent, text, idx, is_in) \
     do { \
-        lv_obj_t *cont = lv_obj_create(parent); \
-        lv_obj_add_flag(cont, LV_OBJ_FLAG_OVERFLOW_VISIBLE); \
-        lv_obj_set_size(cont, LV_SIZE_CONTENT, 20); \
-        lv_obj_set_style_bg_opa(cont, LV_OPA_0, 0); \
-        lv_obj_set_style_border_width(cont, 0, 0); \
-        lv_obj_set_style_pad_all(cont, 0, 0); \
-        lv_obj_set_flex_flow(cont, LV_FLEX_FLOW_ROW); \
-        lv_obj_set_flex_align(cont, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER); \
-        \
-        lv_obj_t *led = lv_led_create(cont); \
+        lv_obj_t *led = lv_led_create(parent); \
         lv_led_set_color(led, lv_color_hex(0x888888)); \
         lv_led_set_brightness(led, 128); \
         lv_obj_set_size(led, 14, 14); \
+        lv_obj_set_style_pad_left(led, 2, 0); \
+        lv_obj_set_style_pad_right(led, 2, 0); \
         \
-        lv_obj_t *label = lv_label_create(cont); \
+        lv_obj_t *label = lv_label_create(parent); \
         lv_label_set_text(label, text); \
         lv_obj_set_style_text_color(label, lv_color_hex(0x000000), 0); \
-        lv_obj_set_style_text_font(label, &lv_font_montserrat_12, 0); \
+        lv_obj_set_style_text_font(label, &lv_font_montserrat_14, 0); \
         lv_obj_set_style_pad_left(label, 4, 0); \
+        lv_obj_set_style_pad_right(label, 4, 0); \
         \
         if (is_in) { \
             ui_ctx.gpio_in_leds[idx] = led; \
