@@ -44,20 +44,13 @@ static void disp_flush(lv_disp_drv_t * disp_drv, const lv_area_t * area, lv_colo
 /**********************
  *   GLOBAL FUNCTIONS
  **********************/
-#define EXTERNAL_SRAM_BASE  0x68000000
 #define MY_DISP_BUF_SIZE    (MY_DISP_HOR_RES * 20)
-static lv_color_t *buf_1;
+static lv_color_t buf_1[MY_DISP_BUF_SIZE];
 void lv_port_disp_init(void)
 {
     disp_init();
-    
-#ifdef LV_MEM_ADR
-    buf_1 = (lv_color_t*)(LV_MEM_ADR + LV_MEM_SIZE);
-#else
-    buf_1 = (lv_color_t*)(0x68000000 + 384 * 1024);
-#endif
 
-    // 初始化显示缓冲区
+    // 显示缓冲区放片内 RAM（新板无外部 SRAM）
     static lv_disp_draw_buf_t draw_buf_dsc_1;
     lv_disp_draw_buf_init(&draw_buf_dsc_1, buf_1, NULL, MY_DISP_BUF_SIZE);
 
