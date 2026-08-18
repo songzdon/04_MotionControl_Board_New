@@ -1,0 +1,250 @@
+/* USER CODE BEGIN Header */
+/**
+  ******************************************************************************
+  * @file    motion_alg.h
+  * @brief   电机运动算法层接口定义
+  *          包含梯形加减速、点位运动、回零、同步插补等运动算法
+  ******************************************************************************
+  * @attention
+  *
+  * Copyright (c) 2026 STMicroelectronics.
+  * All rights reserved.
+  *
+  * This software is licensed under terms that can be found in the LICENSE file
+  * in the root directory of this software component.
+  * If no LICENSE file comes with this software, it is provided AS-IS.
+  *
+  ******************************************************************************
+  */
+/* USER CODE END Header */
+
+#ifndef __MOTOR_ALG_H__
+#define __MOTOR_ALG_H__
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Includes ------------------------------------------------------------------*/
+#include "motor_control.h"
+#include "sensor_detect.h"
+#include <stdint.h>
+#include <stdbool.h>
+
+/* USER CODE BEGIN Includes */
+
+/* USER CODE END Includes */
+
+/* Exported types ------------------------------------------------------------*/
+/* USER CODE BEGIN ET */
+
+/* 运动状态枚举 */
+typedef enum {
+    ALG_STATE_IDLE = 0,
+    ALG_STATE_RUNNING,
+    ALG_STATE_ACCELERATING,
+    ALG_STATE_DECELERATING,
+    ALG_STATE_POSITIONING,
+    ALG_STATE_HOME_SEARCH,
+    ALG_STATE_ERROR
+} AlgState_t;
+
+/* 轴算法状态结构体 */
+typedef struct {
+    int64_t target_pulse;      // 目标脉冲位置
+    int64_t current_pulse;     // 当前脉冲位置
+    int64_t last_pulse;        // 上次脉冲位置
+    uint32_t current_pps;       // 当前PPS速度
+    uint32_t target_pps;        // 目标PPS速度
+    uint16_t acceleration;     // 加速度PPS/s
+    uint16_t deceleration;      // 减速度PPS/s
+    uint32_t ramp_time;        // 加减速时间
+    AlgState_t state;          // 运动状态
+    bool direction;           // 运动方向
+    bool alarm;               // 故障标志
+    uint32_t ramp_start_speed;   // 加速起始速度（固定值，防止二次加速）
+    uint32_t ramp_start_time;    // 加速开始时刻（用于计算已过去时间）
+    uint32_t home_search_timeout; // 回零超时截止时间（ms）
+    int64_t backoff_target;
+    bool backoff_pending;
+} AxisAlg_t;
+
+/* 三轴运动算法结构体 */
+typedef struct {
+    AxisAlg_t axis[3];         // 三轴算法状态
+    uint32_t home_search_target; // 回零目标位置
+    int64_t sync_target[3];   // 同步运动目标位置
+    bool sync_active;          // 同步运动标志
+    bool sync_active_mask[3];  // 标记参与本次同步轴
+} MotionAlg_t;
+
+/* USER CODE END ET */
+
+/* Exported constants --------------------------------------------------------*/
+/* USER CODE BEGIN EC */
+
+/* 运动算法参数 */
+#define ALG_MIN_SPEED          200    // 最低速度 PPS
+#define ALG_MAX_SPEED          50000 // 最高速度 PPS (驱动器最大200000PPS)
+#define ALG_DEFAULT_SPEED      10000  // 默认速度 PPS
+#define ALG_DEFAULT_ACCELERATION      1000  // 最小加速度 PPS/s
+#define ALG_DEFAULT_DECELERATING      1000  // 最小减速度 PPS/s
+#define ALG_MIN_ACCELERATION   1000   // 最小加速度 PPS/s
+#define ALG_MAX_ACCELERATION   100000 // 最大加速度 PPS/s
+#define LEAD_MM        5U // 丝杆导程 mm
+#define SUBDIV_AXIS1        2000U      // M1 实际拨码值 D5 D8 为 on， D6 D7 为 0ff
+#define SUBDIV_AXIS2        2000U      // M2 实际拨码值 D5 D8 为 on， D6 D7 为 0ff
+#define SUBDIV_AXIS3        2000U      // M3 实际拨码值 D5 D8 为 on， D6 D7 为 0ff
+
+/* USER CODE END EC */
+
+/* Exported functions prototypes ---------------------------------------------*/
+/* USER CODE BEGIN EFP */
+
+/**
+ * @brief  初始化运动算法系统
+ * @retval None
+ */
+void Alg_MotionInit(void);
+
+/**
+ * @brief  运动算法主处理函数（应在主循环中调用）
+ * @retval None
+ */
+void Alg_MotionTask(void);
+
+/**
+ * @brief  执行绝对位置运动
+ * @param  axis: 轴编号 (0-2)
+ * @param  target_position: 目标位置（脉冲数）
+ * @param  speed: 运动速度 PPS
+ * @param  acceleration: 加速度 PPS/s
+ * @param  deceleration: 减速度 PPS/s
+ * @retval None
+ */
+void Alg_MoveAbs(uint8_t axis, int64_t target_position, uint16_t speed, uint16_t acceleration, uint16_t deceleration);
+
+/**
+ * @brief  执行相对位置运动
+ * @param  axis: 轴编号 (0-2)
+ * @param  relative_position: 相对位置（脉冲数）
+ * @param  speed: 运动速度 PPS
+ * @param  acceleration: 加速度 PPS/s
+ * @param  deceleration: 减速度 PPS/s
+ * @retval None
+ */
+void Alg_MoveRel(uint8_t axis, int64_t relative_position, uint16_t speed, uint16_t acceleration, uint16_t deceleration);
+
+/**
+ * @brief  启动归中电机(M1)回零搜索（固定 M1，不做轴选择）
+ * @param  search_speed: 搜索速度 PPS
+ * @param  fine_speed: 精确定位速度 PPS
+ * @param  acceleration: 加速度 PPS/s
+ * @param  deceleration: 减速度 PPS/s
+ * @param  direction: 回零方向
+ * @retval None
+ */
+void Alg_HomeSearch(uint16_t search_speed, uint16_t fine_speed, uint16_t acceleration, uint16_t deceleration, bool direction);
+
+/**
+ * @brief  门电机(M2/M3)同步运动（只作用于门轴 axis1/2，归中轴 axis0 永不参与）
+ * @param  targets: 三轴目标位置数组 [axis0(忽略), axis1, axis2]
+ * @param  speed: 运动速度 PPS
+ * @param  acceleration: 加速度 PPS/s
+ * @param  deceleration: 减速度 PPS/s
+ * @retval None
+ */
+void Alg_SyncMove(int64_t targets[3], uint16_t speed, uint16_t acceleration, uint16_t deceleration);
+
+/**
+ * @brief  停止所有运动
+ * @param  emergency: 是否紧急停止
+ * @retval None
+ */
+void Alg_StopAll(bool emergency);
+
+/**
+ * @brief  查询归中右限位触发标志（归中失败）
+ * @retval true: 已触发, false: 未触发
+ */
+bool Alg_IsHomeRightLimitHit(void);
+
+/**
+ * @brief  清除归中右限位触发标志
+ * @retval None
+ */
+void Alg_ClearHomeRightLimitFlag(void);
+
+/**
+ * @brief  获取运动算法状态
+ * @param  axis: 轴编号 (0-2)
+ * @retval 运动状态结构体指针
+ */
+AxisAlg_t* Alg_GetAxisStatus(uint8_t axis);
+
+/**
+ * @brief 毫米转脉冲（区分不同轴细分）
+ * @param hw_axis 硬件轴号 1/2/3
+ * @param mm_val 毫米数值
+ * @retval 对应脉冲数 int64_t
+ */
+int64_t Alg_MmToPulse(uint8_t hw_axis, uint32_t mm_val);
+
+/**
+ * @brief 脉冲转毫米（区分不同轴细分）
+ * @param hw_axis 硬件轴号 1/2/3
+ * @param pulse_val 脉冲数
+ * @retval 对应毫米数值 uint32_t
+ */
+uint32_t Alg_PulseToMm(uint8_t hw_axis, int64_t pulse_val);
+
+/* 获取轴当前脉冲位置（单位：脉冲数） */
+int64_t Alg_GetCurrentPulse(uint8_t axis);
+
+/* 获取轴当前实时速度（单位：PPS） */
+uint32_t Alg_GetCurrentSpeed(uint8_t axis);
+
+/* 获取轴当前运动状态（枚举值） */
+AlgState_t Alg_GetState(uint8_t axis);
+
+/* 获取轴当前运动方向 */
+bool Alg_GetDirection(uint8_t axis);
+
+/* 获取轴当前运动位置 */
+void Alg_UpdatePosition(uint8_t axis, bool direction);
+
+void Alg_Action_Center(uint16_t dist_mm);
+
+/**
+ * @brief  设置归中电机速度参数（回零搜索速度 / 推出速度）
+ * @retval None
+ */
+void Alg_SetCenterSpeeds(uint16_t search_pps, uint16_t push_pps);
+
+/**
+ * @brief  设置归中推出方向（true=正向推出, false=反向推出）
+ * @retval None
+ */
+void Alg_SetCenterDirection(bool forward);
+
+/**
+ * @brief  设置轴最大速度限制
+ * @retval None
+ */
+void Alg_SetAxisMaxSpeed(uint8_t axis, uint32_t max_pps);
+
+/**
+ * @brief 强制完成门电机同步运动（由传感器触发提前结束；归中轴 axis0 忽略）
+ * @param axis_mask 位掩码，bit1=轴1(门), bit2=轴2(门)，bit0 忽略
+ * @param target_pulses 三个轴的目标位置（用于修正 current_pulse）
+ * @param correct_position true=修正 current_pulse 为目标值，false=保持当前值
+ * @retval None
+ */
+void Alg_ForceCompleteSync(uint8_t axis_mask, int64_t target_pulses[3], bool correct_position);
+/* USER CODE END EFP */
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* __MOTOR_ALG_H__ */
