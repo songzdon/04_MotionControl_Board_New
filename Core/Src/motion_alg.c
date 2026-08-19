@@ -77,6 +77,31 @@ static bool prev_door2_limit = false;          // 门2上一周期限位状态
 static bool prev_home_right = false;           // 归中右限位上一周期状态
 static bool prev_home_left = false;            // 归中左限位上一周期状态
 
+/* ====================== 舱门(M2/M3)归位上下文 ====================== */
+#define DOOR_HOME_BACKOFF_MM    5U      // 已在开门位时先回退距离 (mm)
+#define DOOR_HOME_TIMEOUT_MS    30000U  // 归位搜索超时 (ms)
+#define DOOR_HOME_SEARCH_PPS    3000U   // 归位搜索速度 (PPS)
+#define DOOR_HOME_FINE_PPS      300U    // 归位精定位/回退速度 (PPS)
+
+typedef enum {
+    DOOR_HOME_STAGE_IDLE = 0,
+    DOOR_HOME_STAGE_BACKOFF,   // 已在开门位，先回退脱离传感器
+    DOOR_HOME_STAGE_SEARCH     // 往开门方向搜索
+} DoorHomeStage_t;
+
+typedef struct {
+    DoorHomeStage_t stage;
+    uint8_t door;               // 舱门号 1/2
+    uint8_t axis;               // 算法轴号 1/2
+    int64_t home_pos_pulse;     // 归位完成后设置的脉冲坐标
+    uint32_t timeout_tick;      // 搜索超时截止时间 (ms)
+    uint16_t fine_pps;
+    uint16_t accel;
+    uint16_t decel;
+} DoorHomeCtx_t;
+
+static DoorHomeCtx_t g_door_home = {0};
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -88,6 +113,7 @@ static void Alg_CalculateRampTime(uint8_t axis);
 static bool Alg_AxisIsMoving(uint8_t axis);
 static void Alg_StopAxis(uint8_t axis);
 static void Alg_LimitProtect(void);
+static void Alg_ProcessDoorHome(void);
 
 /* USER CODE END PFP */
 
@@ -361,6 +387,9 @@ void Alg_MotionTask(void)
                 g_script.state = SCRIPT_IDLE;
             }
         }
+
+        // 处理舱门归位脚本（M2/M3 单独归位）
+        Alg_ProcessDoorHome();
     }
 }
 
@@ -803,7 +832,8 @@ void Alg_UpdatePosition(uint8_t axis, bool direction)
     // 检查是否到达目标
     if (p->state != ALG_STATE_IDLE && 
         p->state != ALG_STATE_ERROR && 
-        p->state != ALG_STATE_HOME_SEARCH) 
+        p->state != ALG_STATE_HOME_SEARCH &&
+        p->state != ALG_STATE_DOOR_HOME_SEARCH) 
     {
         // 使用有符号数计算差值，防止无符号溢出
         int64_t diff = (int64_t)p->target_pulse - (int64_t)p->current_pulse;
@@ -933,4 +963,123 @@ void Alg_ForceCompleteSync(uint8_t axis_mask, int64_t target_pulses[3], bool cor
     // 3. 可选：打印调试信息
     // printf("Sync force completed by sensor, axis_mask=0x%02X, position_correct=%d\r\n", 
     //        axis_mask, correct_position);
+}
+
+/**
+ * @brief  舱门(M2/M3)归位启动
+ * @note   方案X：归位完成后门停在开门到位传感器处，坐标设为 home_pos_pulse（=开门目标位置脉冲）
+ */
+void Alg_DoorHomeSearch(uint8_t door, int64_t home_pos_pulse, uint16_t search_speed, uint16_t fine_speed,
+                        uint16_t acceleration, uint16_t deceleration)
+{
+    if (door < 1 || door > 2) {
+        printf("Door home: door must be 1 (M2) or 2 (M3)\r\n");
+        return;
+    }
+    uint8_t axis = door;   // 舱门号 1/2 == 算法轴号 1/2（M2=axis1, M3=axis2）
+
+    // 若已有归位进行中，先终止
+    if (g_door_home.stage != DOOR_HOME_STAGE_IDLE) {
+        printf("Door home: previous running, aborting\r\n");
+        Alg_StopAxis(axis);
+        g_door_home.stage = DOOR_HOME_STAGE_IDLE;
+    }
+
+    AxisAlg_t* axis_alg = &motionAlg.axis[axis];
+    if (axis_alg->alarm) {
+        printf("Door %d in alarm state! Clear alarm first.\r\n", door);
+        return;
+    }
+    if (axis_alg->state != ALG_STATE_IDLE) {
+        printf("Door %d busy, cannot home\r\n", door);
+        return;
+    }
+
+    // 填充上下文
+    g_door_home.door = door;
+    g_door_home.axis = axis;
+    g_door_home.home_pos_pulse = home_pos_pulse;
+    g_door_home.fine_pps = fine_speed;
+    g_door_home.accel = acceleration;
+    g_door_home.decel = deceleration;
+    g_door_home.timeout_tick = 0;
+
+    // 若门当前已在开门到位（传感器触发），先向关方向回退脱离，再重新搜索
+    if (SensorDetect_IsDoorOpen(door)) {
+        int64_t backoff_pulse = -Alg_MmToPulse(door, DOOR_HOME_BACKOFF_MM);
+        g_door_home.stage = DOOR_HOME_STAGE_BACKOFF;
+        Alg_MoveRel(axis, backoff_pulse, DOOR_HOME_FINE_PPS, g_door_home.accel, g_door_home.decel);
+        printf("Door %d already at open limit, backoff %dmm first\r\n", door, DOOR_HOME_BACKOFF_MM);
+        return;
+    }
+
+    // 直接开始往开门方向搜索
+    g_door_home.stage = DOOR_HOME_STAGE_SEARCH;
+    g_door_home.timeout_tick = HAL_GetTick() + DOOR_HOME_TIMEOUT_MS;
+    axis_alg->current_pps = DOOR_HOME_SEARCH_PPS;
+    axis_alg->target_pps = fine_speed;
+    axis_alg->state = ALG_STATE_DOOR_HOME_SEARCH;
+    MC_StartPulse(axis + 1, true, DOOR_HOME_SEARCH_PPS);   // 正向=开门方向（开门坐标增大）
+    printf("Door %d home search started, search %d PPS\r\n", door, search_speed);
+}
+
+/**
+ * @brief  舱门归位脚本处理（每10ms由 Alg_MotionTask 调用）
+ * @note   搜索期间门轴状态为 DOOR_HOME_SEARCH，Alg_LimitProtect 的 door_moving
+ *         （RUNNING/ACCEL/DECEL）不覆盖该状态，故开门传感器触发不会触发限位停止，
+ *         交由本函数“设零完成”处理，避免冲突。
+ */
+static void Alg_ProcessDoorHome(void)
+{
+    if (g_door_home.stage == DOOR_HOME_STAGE_IDLE) return;
+
+    uint8_t axis = g_door_home.axis;
+    uint8_t door = g_door_home.door;
+    AxisAlg_t* axis_alg = &motionAlg.axis[axis];
+    uint32_t now = HAL_GetTick();
+
+    // 电机报警：立即终止归位
+    if (axis_alg->alarm) {
+        printf("Door %d home FAILED: axis alarm\r\n", door);
+        Alg_StopAxis(axis);
+        g_door_home.stage = DOOR_HOME_STAGE_IDLE;
+        return;
+    }
+
+    // 阶段1：回退脱离开门传感器
+    if (g_door_home.stage == DOOR_HOME_STAGE_BACKOFF) {
+        if (axis_alg->state == ALG_STATE_IDLE) {
+            // 回退完成，开始往开门方向搜索
+            g_door_home.stage = DOOR_HOME_STAGE_SEARCH;
+            g_door_home.timeout_tick = now + DOOR_HOME_TIMEOUT_MS;
+            axis_alg->current_pps = DOOR_HOME_SEARCH_PPS;
+            axis_alg->target_pps = g_door_home.fine_pps;
+            axis_alg->state = ALG_STATE_DOOR_HOME_SEARCH;
+            MC_StartPulse(axis + 1, true, DOOR_HOME_SEARCH_PPS);
+            printf("Door %d backoff done, searching open limit...\r\n", door);
+        } else if (axis_alg->state == ALG_STATE_ERROR) {
+            printf("Door %d home FAILED: axis error during backoff\r\n", door);
+            g_door_home.stage = DOOR_HOME_STAGE_IDLE;
+        }
+        return;
+    }
+
+    // 阶段2：搜索开门到位传感器
+    if (g_door_home.stage == DOOR_HOME_STAGE_SEARCH) {
+        // 找到开门到位传感器：停 + 设坐标=开门目标位置（方案X）
+        if (SensorDetect_IsDoorOpen(door)) {
+            Alg_StopAxis(axis);
+            axis_alg->current_pulse = g_door_home.home_pos_pulse;
+            g_door_home.stage = DOOR_HOME_STAGE_IDLE;
+            printf("Door %d home done, position set to %ld pulses\r\n", door, (long)g_door_home.home_pos_pulse);
+            return;
+        }
+        // 超时
+        if (now > g_door_home.timeout_tick) {
+            printf("Door %d home TIMEOUT!\r\n", door);
+            Alg_StopAxis(axis);
+            g_door_home.stage = DOOR_HOME_STAGE_IDLE;
+            return;
+        }
+    }
 }

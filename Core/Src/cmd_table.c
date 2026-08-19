@@ -68,6 +68,24 @@ static void cmd_stop(int argc, char **argv)
     printf("All axes stopped\r\n");
 }
 
+// -------- 舱门归位命令 --------
+static void cmd_door_home(int argc, char **argv)
+{
+    uint8_t door = (uint8_t)atoi(argv[1]);
+    if (door < 1 || door > 2) {
+        printf("Door must be 1 (M2, left) or 2 (M3, right)\r\n");
+        return;
+    }
+    // 读取开门到位位置参数（方案X：归位后坐标=开门目标位置）
+    uint16_t center_dist, open_speed, close_speed, accel, open_pos_mm, push_speed, home_search;
+    DroneDoorFSM_GetMotionParams(&center_dist, &open_speed, &close_speed, &accel,
+                                 &open_pos_mm, &push_speed, &home_search);
+    int64_t home_pos_pulse = Alg_MmToPulse(door, open_pos_mm);
+    Alg_DoorHomeSearch(door, home_pos_pulse, 3000, 300, 2000, 2000);
+    printf("Door %d homing started, home pos = %dmm (%ld pulses)\r\n",
+           door, open_pos_mm, (long)home_pos_pulse);
+}
+
 // -------- 舱门命令 --------
 static void cmd_open(int argc, char **argv)
 {
@@ -128,6 +146,7 @@ const CmdEntry_t g_cmd_table[] = {
     { "move",       PERM_IDLE_OR_DEBUG, 2, cmd_move      },
     { "rel",        PERM_IDLE_OR_DEBUG, 2, cmd_rel       },
     { "home",       PERM_IDLE_OR_DEBUG, 0, cmd_home      },
+    { "door_home",  PERM_IDLE_OR_DEBUG, 1, cmd_door_home },
     { "motor",      PERM_IDLE_OR_DEBUG, 4, cmd_motor     },
     { "stop",       PERM_ALWAYS,        0, cmd_stop      },
 
