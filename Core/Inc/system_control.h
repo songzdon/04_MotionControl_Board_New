@@ -15,6 +15,8 @@ extern "C" {
 #include "motor_control.h"
 #include "param_storage.h"
 
+#define SYS_DEBUG_ENABLE  0
+
 /* 调试打印开关宏，全局统一控制串口输出 */
 #define SYS_LOG_ENABLE        1
 #if SYS_LOG_ENABLE

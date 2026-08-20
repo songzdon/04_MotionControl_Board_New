@@ -5,6 +5,7 @@
 #include "motor_control.h"
 #include "can_comm.h"
 #include "led_control.h"
+#include "log_system.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -144,67 +145,72 @@ static uint8_t motor_idx = 1;
 
 void KEY_EventHandler(uint8_t key_id, KeyEvent_t event)
 {
-    // if (test_pps == 65535 || test_pps == 0) {
-    //     test_pps = 200;
-    // }
 
-    // if (motor_idx > 3 || motor_idx < 1) {
-    //     motor_idx = 1;
-    // }
+#if SYS_DEBUG_ENABLE
+    if (test_pps == 65535 || test_pps == 0) {
+        test_pps = 200;
+    }
 
-    // if (event == KEY_EVENT_PRESS) {
-    //     // 清屏并设置颜色
-    //     LCD_Clear(WHITE);
-    //     FRONT_COLOR = BLACK;
-    //     BACK_COLOR = WHITE;
+    if (motor_idx > 3 || motor_idx < 1) {
+        motor_idx = 1;
+    }
 
-    //     char buf[32];
-    //     char status_str[32];
-    //     if (key_id == 0) {
-    //         MC_StartPulse(motor_idx, motor_direction, test_pps);
-    //         printf("StartPulse!\r\n");
-    //         motor_is_running = true;
-    //     }
-    //     else if (key_id == 1) {
-    //         MC_StopPulse(motor_idx);
-    //         printf("StopPulse!\r\n");
-    //         motor_is_running = false;
-    //     }
-    //     else if (key_id == 2) {
-    //         test_pps += 100;
-    //         if (test_pps > MOTOR_MAX_PPS) test_pps = MOTOR_MAX_PPS;
-    //         printf("test_pps=%u!\r\n", test_pps);
-    //     }
-    //     else if (key_id == 3) {
-    //         MC_StopPulse(motor_idx);
-    //         motor_is_running = false;
-    //         motor_idx += 1;
-    //         if (motor_idx > 3) motor_idx = 1;
-    //         printf("Motor index changed to %d!\r\n", motor_idx);
-    //     }
-    //     else if(key_id == 4){
-    //         motor_direction = !motor_direction;
-    //         printf("Direction toggled: %s\n", motor_direction ? "REV" : "FWD");
-    //     }
+    if (event == KEY_EVENT_PRESS) {
+        // 清屏并设置颜色
+        LCD_Clear(WHITE);
+        FRONT_COLOR = BLACK;
+        BACK_COLOR = WHITE;
 
-    //     const char *dir_str = motor_direction ? "REV" : "FWD";
-    //     sprintf(status_str, "Motor %d: %s  %s", motor_idx, motor_is_running ? "RUN" : "STOP", dir_str);
-    //     LCD_ShowString(LCD_DISP_X1, LCD_DISP_Y1, 300, FONT_SIZE, FONT_SIZE, (uint8_t*)status_str);
-    //     // 显示 PPS
-    //     sprintf(buf, "PPS: %u", test_pps);
-    //     LCD_ShowString(LCD_DISP_X2, LCD_DISP_Y2, 300, FONT_SIZE, FONT_SIZE, (uint8_t*)buf);
-    // }
+        char buf[32];
+        char status_str[32];
+        if (key_id == 0) {
+            MC_StartPulse(motor_idx, motor_direction, test_pps);
+            printf("StartPulse!\r\n");
+            motor_is_running = true;
+        }
+        else if (key_id == 1) {
+            MC_StopPulse(motor_idx);
+            printf("StopPulse!\r\n");
+            motor_is_running = false;
+        }
+        else if (key_id == 2) {
+            test_pps += 100;
+            if (test_pps > MOTOR_MAX_PPS) test_pps = MOTOR_MAX_PPS;
+            printf("test_pps=%u!\r\n", test_pps);
+        }
+        else if (key_id == 3) {
+            MC_StopPulse(motor_idx);
+            motor_is_running = false;
+            motor_idx += 1;
+            if (motor_idx > 3) motor_idx = 1;
+            printf("Motor index changed to %d!\r\n", motor_idx);
+        }
+        else if(key_id == 4){
+            motor_direction = !motor_direction;
+            printf("Direction toggled: %s\n", motor_direction ? "REV" : "FWD");
+        }
+
+        const char *dir_str = motor_direction ? "REV" : "FWD";
+        sprintf(status_str, "Motor %d: %s  %s", motor_idx, motor_is_running ? "RUN" : "STOP", dir_str);
+        LCD_ShowString(LCD_DISP_X1, LCD_DISP_Y1, 300, FONT_SIZE, FONT_SIZE, (uint8_t*)status_str);
+        // 显示 PPS
+        sprintf(buf, "PPS: %u", test_pps);
+        LCD_ShowString(LCD_DISP_X2, LCD_DISP_Y2, 300, FONT_SIZE, FONT_SIZE, (uint8_t*)buf);
+    }
+#else
     if (event == KEY_EVENT_PRESS) {
         ui_key_event(key_id, true);
     } else if (event == KEY_EVENT_RELEASE) {
         ui_key_event(key_id, false);
     }
+#endif
 }
 
 // ========== 系统初始化 ==========
 void InitializeModularSystem(void)
 {
     printf("Initializing system...\r\n");
+    Log_Init();                     // 初始化统一日志系统
     ParamStorage_Init();            // 初始化EEPROM参数存储
     SensorDetect_Init();
     MC_Init();
@@ -213,7 +219,7 @@ void InitializeModularSystem(void)
     DroneDoorFSM_Init();            // FSM init 会自动从EEPROM加载运动参数
     KEY_Init();
     LED_SetAll(0);
-    printf("All modules initialized\r\n");
+    LOG_SYS("All modules initialized");
     PrintCurrentPrompt();
     TFTLCD_Init();
     LCD_Clear(WHITE);

@@ -142,7 +142,6 @@ int main(void)
 
   // 设置按键回调
   KEY_SetEventHandler(KEY_EventHandler);
-
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -152,7 +151,9 @@ int main(void)
     /* USER CODE END WHILE */
 
     uint32_t current_time = HAL_GetTick();
-
+#if SYS_DEBUG_ENABLE
+    KEY_Process();              // 按键扫描
+#else
     KEY_Process();              // 按键扫描
     Alg_MotionTask();           // 运动算法更新
     SensorDetect_PollSensors(); // 轮询非中断传感器
@@ -174,7 +175,7 @@ int main(void)
         last_update = current_time;
         ui_update_data();
     }
-
+#endif
     if (current_time - last_iwdg_feed_time > 500) {
         HAL_IWDG_Refresh(&hiwdg);
         last_iwdg_feed_time = current_time;

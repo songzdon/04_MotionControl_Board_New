@@ -1,5 +1,6 @@
 #include "tftlcd.h"
 #include "fsmc.h"
+#include "iwdg.h"      /* 长刷新期间喂狗，防止 IWDG 超时复位（重复初始化） */
 #include <stdlib.h>
 #include "font.h"
 
@@ -307,9 +308,20 @@ void LCD_ShowxNum(uint16_t x,uint16_t y,uint32_t num,uint8_t len,uint8_t size,ui
 	}
 } 
 
-// ILI9488 单次 0x2C 后最多连续写入的像素数
-// 越大越快但花屏风险越高，经验值 4~16
-#define LCD_BURST 4
+// ILI9488 写入策略
+// 实测规律：单个像素写入稳定不花屏；连续批量写入越多，花屏越严重。
+// 因此 LCD_Color_Fill 放弃批量写，改为"逐像素写入"，
+// 并在每个像素写完后插入间隔，拉开两次总线写操作的间隔，
+// 抑制连续高频切换导致的信号串扰 / 电源毛刺引起的花屏。
+//
+// LCD_PIXEL_GAP: 每个像素后插入的忙等循环次数（volatile，防优化）。
+//   168MHz 下约 1us ≈ 40 次循环。
+//   实测稳定的"单像素写入"（LCD_DrawFRONT_COLOR 每次重设窗口）两次像素间隔约 20us，
+//   对应 ≈ 800 次。批量连续写（间隔约 1.7us）会花屏。
+//   注意：间隔越大越稳定，但整页刷新阻塞越久，可能逼近 IWDG 2.5s 超时 → 复位/重复初始化。
+//   LCD_Color_Fill 已内置每 16 行喂狗，可防止长刷新复位；此值仅影响刷新流畅度。
+//   默认 80（≈4us），仍花屏可调大（200/400），嫌慢可调小（40/20）。
+#define LCD_PIXEL_GAP 80
 
 // 指定区域填充颜色
 void LCD_Color_Fill(uint16_t sx,uint16_t sy,uint16_t ex,uint16_t ey,uint16_t *color)
@@ -319,14 +331,22 @@ void LCD_Color_Fill(uint16_t sx,uint16_t sy,uint16_t ex,uint16_t ey,uint16_t *co
 	width=ex-sx+1;
 	height=ey-sy+1;
 
-	// 逐行设置窗口（与 TFT 扫描方向一致，避免花屏），每行一次窗口 + 连续写整行。
-	// 相比原实现每 4 像素设一次窗口，窗口设置次数由 width/4 降到 1 次/行，刷新快且不乱。
+	// 每行只设置一次窗口（窗口命令为低频操作，不影响稳定性），
+	// 数据则逐像素写入，每个像素之间插入短间隔，模拟已验证稳定的"单像素写入"行为。
 	for(i=0;i<height;i++)
 	{
 		LCD_Set_Window(sx, sy+i, ex, sy+i);
 		for(j=0;j<width;j++)
 		{
 			TFTLCD->LCD_DATA = color[i*width+j];
+#if LCD_PIXEL_GAP > 0
+			for(volatile uint16_t _gap=LCD_PIXEL_GAP; _gap; _gap--);
+#endif
+		}
+		// 周期性喂狗：防止大面积/整页刷新阻塞过久导致 IWDG 超时复位（表现为重复初始化）
+		if((i & 0x0F) == 0x0F)
+		{
+			HAL_IWDG_Refresh(&hiwdg);
 		}
 	}
 }

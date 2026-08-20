@@ -119,6 +119,8 @@ typedef struct {
 /* Exported constants --------------------------------------------------------*/
 /* USER CODE BEGIN EC */
 
+/* 扩展传感器(E2~E7)总开关：1=启用，0=禁用（新板未接扩展传感器，禁用避免误显示/误触发） */
+#define EXT_SENSORS_ENABLED     0
 
 /* 传感器状态定义 */
 #define SENSOR_STATE_NORMAL_HIGH   0

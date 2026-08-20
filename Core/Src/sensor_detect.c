@@ -19,6 +19,7 @@
 
 /* Includes ------------------------------------------------------------------*/
 #include "sensor_detect.h"
+#include "log_system.h"
 #include <stdbool.h>
 #include <string.h>
 #include <stdio.h>
@@ -29,13 +30,15 @@ static const struct {
     GPIO_TypeDef* port;
     SensorType_t type;
 } ext_sensors[] = {
-    { SENSOR1_EXT_Pin, SENSOR1_EXT_GPIO_Port, SENSOR_TYPE_HOME_RIGHT_LIMIT }, // PC9 复用为归中右限位，不再作为碰撞传感器
+    { SENSOR1_EXT_Pin, SENSOR1_EXT_GPIO_Port, SENSOR_TYPE_HOME_RIGHT_LIMIT }, // 归中右限位（始终启用）
+#if EXT_SENSORS_ENABLED
     { SENSOR2_EXT_Pin, SENSOR2_EXT_GPIO_Port, SENSOR_TYPE_EXT2 },
     { SENSOR3_EXT_Pin, SENSOR3_EXT_GPIO_Port, SENSOR_TYPE_EXT3 },
     { SENSOR4_EXT_Pin, SENSOR4_EXT_GPIO_Port, SENSOR_TYPE_EXT4 },
     { SENSOR5_EXT_Pin, SENSOR5_EXT_GPIO_Port, SENSOR_TYPE_EXT5 },
     { SENSOR6_EXT_Pin, SENSOR6_EXT_GPIO_Port, SENSOR_TYPE_EXT6 },
     { SENSOR7_EXT_Pin, SENSOR7_EXT_GPIO_Port, SENSOR_TYPE_EXT7 }
+#endif
 };
 #define EXT_SENSORS_COUNT (sizeof(ext_sensors) / sizeof(ext_sensors[0]))
 /* USER CODE END 0 */
@@ -157,7 +160,7 @@ void SensorDetect_Init(void)
     sensor_initialized = true;
     sensor_last_update = HAL_GetTick();
     
-    printf("Sensor Detection System Initialized\r\n");
+    LOG_INI("Sensor Detection System Initialized");
 }
 
 /**
@@ -185,7 +188,9 @@ void SensorDetect_HandleInterrupt(uint16_t GPIO_Pin)
                 SensorDetect_HandleDoorClamp(1, current_state);
                 sensor->state = current_state ? SENSOR_STATE_TRIGGERED : SENSOR_STATE_NORMAL;
                 sensor->last_event = current_state ? SENSOR_EVENT_CLAMP : SENSOR_EVENT_RELEASE;
-                printf("Door 1 clamp: %s\r\n", current_state ? "CLAMPED" : "RELEASED");
+                Log_SensorEvent("DOOR1_CLAMP", 
+                               current_state ? "CLAMPED" : "RELEASED",
+                               current_state, "GPIO Interrupt");
             }
             break;
 
@@ -196,7 +201,9 @@ void SensorDetect_HandleInterrupt(uint16_t GPIO_Pin)
                 SensorDetect_HandleDoorClamp(2, current_state);
                 sensor->state = current_state ? SENSOR_STATE_TRIGGERED : SENSOR_STATE_NORMAL;
                 sensor->last_event = current_state ? SENSOR_EVENT_CLAMP : SENSOR_EVENT_RELEASE;
-                printf("Door 2 clamp: %s\r\n", current_state ? "CLAMPED" : "RELEASED");
+                Log_SensorEvent("DOOR2_CLAMP", 
+                               current_state ? "CLAMPED" : "RELEASED",
+                               current_state, "GPIO Interrupt");
             }
             break;
 
@@ -207,7 +214,9 @@ void SensorDetect_HandleInterrupt(uint16_t GPIO_Pin)
                 SensorDetect_HandleDoorOpen(2, current_state);
                 sensor->state = current_state ? SENSOR_STATE_TRIGGERED : SENSOR_STATE_NORMAL;
                 sensor->last_event = current_state ? SENSOR_EVENT_OPEN : SENSOR_EVENT_CLOSE;
-                printf("Door 2 open: %s\r\n", current_state ? "OPEN" : "CLOSED");
+                Log_SensorEvent("DOOR2_OPEN", 
+                               current_state ? "OPEN" : "CLOSED",
+                               current_state, "GPIO Interrupt");
             }
             break;
 
@@ -217,7 +226,9 @@ void SensorDetect_HandleInterrupt(uint16_t GPIO_Pin)
             if(state_changed) {
                 sensor->state = current_state ? SENSOR_STATE_TRIGGERED : SENSOR_STATE_NORMAL;
                 sensor->last_event = current_state ? SENSOR_EVENT_HOME_FOUND : SENSOR_EVENT_NONE;
-                printf("Home limit: %s\r\n", current_state ? "TRIGGERED" : "RELEASED");
+                Log_SensorEvent("HOME_LIMIT", 
+                               current_state ? "HOME_FOUND" : "RELEASED",
+                               current_state, "GPIO Interrupt");
             }
             break;
 
@@ -227,9 +238,11 @@ void SensorDetect_HandleInterrupt(uint16_t GPIO_Pin)
             if(state_changed) {
                 if (current_state) {
                     SensorDetect_HandleALARM(1, current_tick);
-                    printf("Motor 1 ALARM!\r\n");
+                    Log_SensorEvent("MOTOR1_ALARM", "ALARM_TRIGGERED",
+                                   current_state, "Motor 1 alarm active");
                 } else {
-                    printf("Motor 1 alarm cleared\r\n");
+                    Log_SensorEvent("MOTOR1_ALARM", "ALARM_CLEARED",
+                                   current_state, "Motor 1 alarm released");
                 }
                 sensor->state = current_state ? SENSOR_STATE_TRIGGERED : SENSOR_STATE_NORMAL;
                 sensor->last_event = current_state ? SENSOR_EVENT_ALARM : SENSOR_EVENT_NONE;
@@ -242,9 +255,11 @@ void SensorDetect_HandleInterrupt(uint16_t GPIO_Pin)
             if(state_changed) {
                 if (current_state) {
                     SensorDetect_HandleALARM(2, current_tick);
-                    printf("Motor 2 ALARM!\r\n");
+                    Log_SensorEvent("MOTOR2_ALARM", "ALARM_TRIGGERED",
+                                   current_state, "Motor 2 alarm active");
                 } else {
-                    printf("Motor 2 alarm cleared\r\n");
+                    Log_SensorEvent("MOTOR2_ALARM", "ALARM_CLEARED",
+                                   current_state, "Motor 2 alarm released");
                 }
                 sensor->state = current_state ? SENSOR_STATE_TRIGGERED : SENSOR_STATE_NORMAL;
                 sensor->last_event = current_state ? SENSOR_EVENT_ALARM : SENSOR_EVENT_NONE;
@@ -257,9 +272,11 @@ void SensorDetect_HandleInterrupt(uint16_t GPIO_Pin)
             if(state_changed) {
                 if (current_state) {
                     SensorDetect_HandleALARM(3, current_tick);
-                    printf("Motor 3 ALARM!\r\n");
+                    Log_SensorEvent("MOTOR3_ALARM", "ALARM_TRIGGERED",
+                                   current_state, "Motor 3 alarm active");
                 } else {
-                    printf("Motor 3 alarm cleared\r\n");
+                    Log_SensorEvent("MOTOR3_ALARM", "ALARM_CLEARED",
+                                   current_state, "Motor 3 alarm released");
                 }
                 sensor->state = current_state ? SENSOR_STATE_TRIGGERED : SENSOR_STATE_NORMAL;
                 sensor->last_event = current_state ? SENSOR_EVENT_ALARM : SENSOR_EVENT_NONE;
@@ -886,9 +903,13 @@ static void SensorDetect_PollMotorAlarm(uint8_t motor)
     sensor->last_event = current_state ? SENSOR_EVENT_ALARM : SENSOR_EVENT_NONE;
     if (current_state) {
         SensorDetect_HandleALARM(motor, HAL_GetTick());
-        printf("Motor %d ALARM!\r\n", motor);
+        char sensor_name[16];
+        snprintf(sensor_name, sizeof(sensor_name), "MOTOR%d", motor);
+        Log_SensorEvent(sensor_name, "ALARM_TRIGGERED", true, "Polled motor alarm active");
     } else {
-        printf("Motor %d alarm cleared\r\n", motor);
+        char sensor_name[16];
+        snprintf(sensor_name, sizeof(sensor_name), "MOTOR%d", motor);
+        Log_SensorEvent(sensor_name, "ALARM_CLEARED", false, "Polled motor alarm released");
     }
 }
 

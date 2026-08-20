@@ -46,6 +46,7 @@ typedef enum {
     ALG_STATE_DECELERATING,
     ALG_STATE_POSITIONING,
     ALG_STATE_HOME_SEARCH,
+    ALG_STATE_DOOR_HOME_SEARCH,
     ALG_STATE_ERROR
 } AlgState_t;
 
@@ -241,6 +242,20 @@ void Alg_SetAxisMaxSpeed(uint8_t axis, uint32_t max_pps);
  * @retval None
  */
 void Alg_ForceCompleteSync(uint8_t axis_mask, int64_t target_pulses[3], bool correct_position);
+
+
+/**
+ * @brief 舱门(M2/M3)归位：往开门方向搜索开门到位传感器，触发后停并设坐标为 home_pos_pulse
+ * @param door 舱门号 (1=左M2, 2=右M3)
+ * @param home_pos_pulse 归位完成后设置的脉冲坐标（方案X=开门目标位置 door_open_pos_mm 对应脉冲）
+ * @param search_speed 搜索速度 PPS
+ * @param fine_speed 精定位速度 PPS（保留接口）
+ * @param acceleration 加速度 PPS/s
+ * @param deceleration 减速度 PPS/s
+ */
+void Alg_DoorHomeSearch(uint8_t door, int64_t home_pos_pulse, uint16_t search_speed, uint16_t fine_speed,
+                        uint16_t acceleration, uint16_t deceleration);
+                        
 /* USER CODE END EFP */
 
 #ifdef __cplusplus

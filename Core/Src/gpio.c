@@ -20,6 +20,7 @@
 
 /* Includes ------------------------------------------------------------------*/
 #include "gpio.h"
+#include "stm32f4xx_hal_gpio.h"
 
 /* USER CODE BEGIN 0 */
 
@@ -70,20 +71,6 @@ void MX_GPIO_Init(void)
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(MOTOR3_DIR_GPIO_Port, MOTOR3_DIR_Pin, GPIO_PIN_RESET);
 
-  /*Configure GPIO pins : KEY2_Pin KEY3_Pin KEY4_Pin KEY0_Pin
-                           KEY1_Pin */
-  GPIO_InitStruct.Pin = KEY2_Pin|KEY3_Pin|KEY4_Pin|KEY0_Pin
-                          |KEY1_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_PULLUP;
-  HAL_GPIO_Init(GPIOE, &GPIO_InitStruct);
-
-  /*Configure GPIO pins : SENSOR4_EXT_Pin SENSOR5_EXT_Pin SENSOR6_EXT_Pin SENSOR7_EXT_Pin */
-  GPIO_InitStruct.Pin = SENSOR4_EXT_Pin|SENSOR5_EXT_Pin|SENSOR6_EXT_Pin|SENSOR7_EXT_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_PULLUP;
-  HAL_GPIO_Init(GPIOF, &GPIO_InitStruct);
-
   /*Configure GPIO pins : LED0_Pin LED1_Pin LED2_Pin LED3_Pin
                            MOTOR3_ENA_Pin */
   GPIO_InitStruct.Pin = LED0_Pin|LED1_Pin|LED2_Pin|LED3_Pin
@@ -107,13 +94,12 @@ void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
   HAL_GPIO_Init(GPIOG, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : SENSOR1_EXT_Pin DOOR1_SENSOR_OPEN_Pin DOOR2_SENSOR_OPEN_Pin DOOR1_SENSOR_CLAMP_Pin
-                           DOOR2_SENSOR_CLAMP_Pin SENSOR_Z_HOME_Pin EMERGENCY_STOP_Pin */
-  GPIO_InitStruct.Pin = SENSOR1_EXT_Pin|DOOR1_SENSOR_OPEN_Pin|DOOR2_SENSOR_OPEN_Pin|DOOR1_SENSOR_CLAMP_Pin
-                          |DOOR2_SENSOR_CLAMP_Pin|SENSOR_Z_HOME_Pin|EMERGENCY_STOP_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_PULLUP;
-  HAL_GPIO_Init(GPIOG, &GPIO_InitStruct);
+  /*Configure GPIO pin : MOTOR3_DIR_Pin */
+  GPIO_InitStruct.Pin = MOTOR3_DIR_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
+  HAL_GPIO_Init(MOTOR3_DIR_GPIO_Port, &GPIO_InitStruct);
 
   /*Configure GPIO pin : TFT_BL_Pin */
   GPIO_InitStruct.Pin = TFT_BL_Pin;
@@ -122,31 +108,30 @@ void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
   HAL_GPIO_Init(TFT_BL_GPIO_Port, &GPIO_InitStruct);
 
-  /*Configure GPIO pin : MOTOR3_DIR_Pin */
-  GPIO_InitStruct.Pin = MOTOR3_DIR_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
-  HAL_GPIO_Init(MOTOR3_DIR_GPIO_Port, &GPIO_InitStruct);
+  /*Configure GPIO pins : SENSOR1_EXT_Pin DOOR1_SENSOR_OPEN_Pin DOOR2_SENSOR_OPEN_Pin DOOR1_SENSOR_CLAMP_Pin
+                           DOOR2_SENSOR_CLAMP_Pin SENSOR_Z_HOME_Pin */
+  GPIO_InitStruct.Pin = SENSOR1_EXT_Pin|SENSOR_Z_HOME_Pin|DOOR1_SENSOR_OPEN_Pin|DOOR1_SENSOR_CLAMP_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(GPIOE, &GPIO_InitStruct);
+
+  GPIO_InitStruct.Pin = DOOR2_SENSOR_OPEN_Pin|DOOR2_SENSOR_CLAMP_Pin|MOTOR1_ALM_Pin|MOTOR2_ALM_Pin
+                          |MOTOR3_ALM_Pin|EMERGENCY_STOP_Pin;
+  HAL_GPIO_Init(GPIOG, &GPIO_InitStruct);        
 
   /*Configure GPIO pins : SENSOR2_EXT_Pin SENSOR3_EXT_Pin */
   GPIO_InitStruct.Pin = SENSOR2_EXT_Pin|SENSOR3_EXT_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
 
-  /*Configure GPIO pin : MOTOR3_ALM_Pin */
-  GPIO_InitStruct.Pin = MOTOR3_ALM_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_PULLUP;
-  HAL_GPIO_Init(MOTOR3_ALM_GPIO_Port, &GPIO_InitStruct);
+  /*Configure GPIO pins : SENSOR4_EXT_Pin SENSOR5_EXT_Pin SENSOR6_EXT_Pin SENSOR7_EXT_Pin */
+  GPIO_InitStruct.Pin = SENSOR4_EXT_Pin|SENSOR5_EXT_Pin|SENSOR6_EXT_Pin|SENSOR7_EXT_Pin;
+  HAL_GPIO_Init(GPIOF, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : MOTOR1_ALM_Pin MOTOR2_ALM_Pin */
-  GPIO_InitStruct.Pin = MOTOR1_ALM_Pin|MOTOR2_ALM_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_PULLUP;
-  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
-
+  /*Configure GPIO pins : KEY2_Pin KEY3_Pin KEY4_Pin KEY0_Pin
+                           KEY1_Pin */
+  GPIO_InitStruct.Pin = KEY2_Pin|KEY3_Pin|KEY4_Pin|KEY0_Pin
+                          |KEY1_Pin;
+  HAL_GPIO_Init(GPIOE, &GPIO_InitStruct);
 }
 
 /* USER CODE BEGIN 2 */

@@ -77,6 +77,30 @@ static bool prev_door2_limit = false;          // 门2上一周期限位状态
 static bool prev_home_right = false;           // 归中右限位上一周期状态
 static bool prev_home_left = false;            // 归中左限位上一周期状态
 
+/* ====================== 舱门(M2/M3)归位上下文 ====================== */
+#define DOOR_HOME_BACKOFF_MM    5U      // 已在开门位时先回退距离 (mm)
+#define DOOR_HOME_TIMEOUT_MS    30000U  // 归位搜索超时 (ms)
+#define DOOR_HOME_SEARCH_PPS    3000U   // 归位搜索速度 (PPS)
+#define DOOR_HOME_FINE_PPS      300U    // 归位精定位/回退速度 (PPS)
+
+typedef enum {
+    DOOR_HOME_STAGE_IDLE = 0,
+    DOOR_HOME_STAGE_BACKOFF,   // 已在开门位，先回退脱离传感器
+    DOOR_HOME_STAGE_SEARCH     // 往开门方向搜索
+} DoorHomeStage_t;
+
+typedef struct {
+    DoorHomeStage_t stage;
+    uint8_t door;               // 舱门号 1/2
+    uint8_t axis;               // 算法轴号 1/2
+    int64_t home_pos_pulse;     // 归位完成后设置的脉冲坐标
+    uint32_t timeout_tick;      // 搜索超时截止时间 (ms)
+    uint16_t fine_pps;
+    uint16_t accel;
+    uint16_t decel;
+} DoorHomeCtx_t;
+
+static DoorHomeCtx_t g_door_home = {0};
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/

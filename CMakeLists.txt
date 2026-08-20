@@ -56,6 +56,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/param_storage.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/system_control.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/led_control.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/log_system.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/cmd_parser.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/cmd_executor.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/cmd_table.c

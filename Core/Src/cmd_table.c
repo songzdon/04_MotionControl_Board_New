@@ -1,8 +1,10 @@
 #include "cmd_defs.h"
 #include "motion_alg.h"
 #include "drone_door_fsm.h"
+#include "log_system.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 // ========== 命令处理函数 ==========
 
@@ -122,6 +124,85 @@ static void cmd_exit_debug(int argc, char **argv)
     printf("Exited DEBUG mode\r\n");
 }
 
+// -------- 日志命令 --------
+/**
+ * @brief 日志控制命令
+ *   log                     -> 显示当前级别与各模块开关
+ *   log level <名|数字>      -> 设置全局级别（none/err/wrn/info/dbg/vrb 或 0-5）
+ *   log module <名> <on|off> -> 开关某模块日志（ini/fsm/sen/mot/can/ui/sys/cmd/all）
+ */
+static void cmd_log(int argc, char **argv)
+{
+    // 无参数：显示当前状态
+    if (argc < 2) {
+        printf("Log Level: %s (%d)\r\n", Log_LevelToString(Log_GetLevel()), (int)Log_GetLevel());
+        printf("Module INI:%s FSM:%s SEN:%s MOT:%s CAN:%s UI:%s SYS:%s CMD:%s\r\n",
+               Log_IsModuleEnabled(LOG_MODULE_INIT) ? "ON" : "OFF",
+               Log_IsModuleEnabled(LOG_MODULE_FSM) ? "ON" : "OFF",
+               Log_IsModuleEnabled(LOG_MODULE_SENSOR) ? "ON" : "OFF",
+               Log_IsModuleEnabled(LOG_MODULE_MOTOR) ? "ON" : "OFF",
+               Log_IsModuleEnabled(LOG_MODULE_CAN) ? "ON" : "OFF",
+               Log_IsModuleEnabled(LOG_MODULE_UI) ? "ON" : "OFF",
+               Log_IsModuleEnabled(LOG_MODULE_SYSTEM) ? "ON" : "OFF",
+               Log_IsModuleEnabled(LOG_MODULE_CMD) ? "ON" : "OFF");
+        printf("Usage:\r\n");
+        printf("  log level <none|err|wrn|info|dbg|vrb|0-5>\r\n");
+        printf("  log module <ini|fsm|sen|mot|can|ui|sys|cmd|all> <on|off>\r\n");
+        return;
+    }
+
+    // log level <名|数字>
+    if (strcmp(argv[1], "level") == 0) {
+        if (argc < 3) {
+            printf("Usage: log level <none|err|wrn|info|dbg|vrb|0-5>\r\n");
+            return;
+        }
+        LogLevel_t lv = Log_StringToLevel(argv[2]);
+        if (lv == (LogLevel_t)-1) {
+            printf("Invalid level: %s (use none/err/wrn/info/dbg/vrb or 0-5)\r\n", argv[2]);
+            return;
+        }
+        Log_SetLevel(lv);
+        printf("Log level -> %s\r\n", Log_LevelToString(lv));
+        return;
+    }
+
+    // log module <名> <on|off>
+    if (strcmp(argv[1], "module") == 0) {
+        if (argc < 4) {
+            printf("Usage: log module <ini|fsm|sen|mot|can|ui|sys|cmd|all> <on|off>\r\n");
+            return;
+        }
+        LogModule_t mod = Log_StringToModule(argv[2]);
+        if (mod == (LogModule_t)-1) {
+            printf("Invalid module: %s (use ini/fsm/sen/mot/can/ui/sys/cmd/all)\r\n", argv[2]);
+            return;
+        }
+        bool enable;
+        if (strcmp(argv[3], "on") == 0) {
+            enable = true;
+        } else if (strcmp(argv[3], "off") == 0) {
+            enable = false;
+        } else {
+            printf("Invalid arg: %s (use on/off)\r\n", argv[3]);
+            return;
+        }
+        if (mod == LOG_MODULE_ALL) {
+            // 一键全开/全关所有模块（排除 NONE）
+            for (LogModule_t m = LOG_MODULE_INIT; m <= LOG_MODULE_CMD; m++) {
+                Log_SetModuleEnable(m, enable);
+            }
+            printf("All modules -> %s\r\n", enable ? "ON" : "OFF");
+        } else {
+            Log_SetModuleEnable(mod, enable);
+            printf("Module %s -> %s\r\n", Log_ModuleToString(mod), enable ? "ON" : "OFF");
+        }
+        return;
+    }
+
+    printf("Unknown log subcommand: %s\r\n", argv[1]);
+}
+
 // ========== 命令表 ==========
 const CmdEntry_t g_cmd_table[] = {
     // 运动命令（IDLE 或 DEBUG）
@@ -142,6 +223,7 @@ const CmdEntry_t g_cmd_table[] = {
     { "clear_fault",PERM_FAULT_ONLY,    0, cmd_fault_clear  },
     { "debug",     PERM_IDLE_ONLY,     0, cmd_debug        },
     { "exit_debug",PERM_DEBUG_ONLY,    0, cmd_exit_debug   },
+    { "log",        PERM_ALWAYS,        0, cmd_log          },
 
     // 结束标记
     { NULL, PERM_ALWAYS, 0, NULL }

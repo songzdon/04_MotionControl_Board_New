@@ -264,18 +264,38 @@ void ui_update_data(void)
             }
         }
 
-        // ---- EXT 传感器（7个）：HMR=归中右限位(原E1/PC9)，E2~E7为扩展（新板无E8） ----
-        static bool last_ext[8] = {0};
-        for (int i = 0; i < 7; i++) {
-            if (ui_ctx.gpio_in_leds[8 + i]) {
+        // ---- EXT/扩展传感器：HMR=归中右限位(led8) 始终显示；E2~E7(led10~15) 按宏开关 ----
+        // 注意：led9 固定为急停输入（EST），E2 从 led10 开始
+#if EXT_SENSORS_ENABLED
+        static bool last_ext[7] = {0};
+        const uint8_t ext_led_idx[7] = {8, 10, 11, 12, 13, 14, 15}; // HMR, E2..E7
+        const int ext_loop = 7;
+#else
+        static bool last_ext[1] = {0};
+        const uint8_t ext_led_idx[1] = {8};                          // 仅 HMR
+        const int ext_loop = 1;
+#endif
+        for (int i = 0; i < ext_loop; i++) {
+            uint8_t lidx = ext_led_idx[i];
+            if (ui_ctx.gpio_in_leds[lidx]) {
                 bool triggered = SensorDetect_IsExtTriggered(i + 1);
                 if (triggered != last_ext[i]) {
                     last_ext[i] = triggered;
-                    lv_led_set_color(ui_ctx.gpio_in_leds[8 + i],
+                    lv_led_set_color(ui_ctx.gpio_in_leds[lidx],
                         triggered ? COLOR_GREEN : lv_color_hex(0x888888));
-                    lv_led_set_brightness(ui_ctx.gpio_in_leds[8 + i], triggered ? 255 : 64);
+                    lv_led_set_brightness(ui_ctx.gpio_in_leds[lidx], triggered ? 255 : 64);
                 }
             }
+        }
+
+        // ---- 急停输入（PE9 光耦，led9）：按下(低电平)=红色 ----
+        static bool last_estop_in = false;
+        bool estop_in = (HAL_GPIO_ReadPin(EMERGENCY_STOP_GPIO_Port, EMERGENCY_STOP_Pin) == GPIO_PIN_RESET);
+        if (ui_ctx.gpio_in_leds[9] && estop_in != last_estop_in) {
+            last_estop_in = estop_in;
+            lv_led_set_color(ui_ctx.gpio_in_leds[9],
+                estop_in ? COLOR_RED : lv_color_hex(0x888888));
+            lv_led_set_brightness(ui_ctx.gpio_in_leds[9], estop_in ? 255 : 64);
         }
     }
 

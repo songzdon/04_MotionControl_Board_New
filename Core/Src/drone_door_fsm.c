@@ -24,6 +24,7 @@
 #include "can_comm.h"
 #include "key.h"
 #include "param_storage.h"
+#include "log_system.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdbool.h>
@@ -46,6 +47,10 @@
 /* Private variables ---------------------------------------------------------*/
 static FSM_Context_t fsm_context = {0};
 static bool fsm_initialized = false;
+
+// 故障来源记录（供 FSM_Process 在触发故障时打印一次详细原因，避免 10ms 周期刷屏）
+static SensorType_t last_collision_sensor = SENSOR_TYPE_UNKNOWN;  // 最近触发的碰撞传感器
+static uint8_t last_alarm_motor = 0;                              // 最近报警的电机号 0=无
 
 /* Private function prototypes -----------------------------------------------*/
 static void FSM_StateIdle(void);
@@ -77,6 +82,7 @@ static void FSM_TransitionState(SystemState_t new_state, TransitionReason_t reas
 static void FSM_RefreshAxisPos(void);
 static void FSM_TriggerFault(uint16_t fault_code);
 static bool FSM_IsAxisMotionDone(uint8_t hw_axis);
+static void FSM_LogFaultSource(bool motor_alarm, bool collision);
 
 /**
  * @brief 初始化状态机
@@ -154,7 +160,7 @@ void DroneDoorFSM_Init(void)
     }
 
     fsm_initialized = true;
-    printf("Drone Door FSM & Motion Alg Initialized\r\n");
+    LOG_INI("Drone Door FSM & Motion Alg Initialized");
 }
 
 /**
@@ -185,6 +191,8 @@ void DroneDoorFSM_Process(void)
     // 非故障状态才主动触发电机故障
     if ((motor_alarm || collision) && fsm_context.current_state != SYS_STATE_FAULT)
     {
+        // 打印具体故障来源（哪个碰撞传感器/电机），仅触发时打印一次
+        FSM_LogFaultSource(motor_alarm, collision);
         FSM_TriggerFault(FAULT_CODE_MOTOR_ALARM);
         goto run_fsm;
     }
@@ -306,7 +314,7 @@ void DroneDoorFSM_HandleCommand(const char* cmd)
                 }
                 else
                 {
-                    printf("Usage: center <%hu mm>\r\n",dist_mm);
+                    LOG_CMD("Usage: center <%hu mm>", dist_mm);
                 }
             }
             else if (strcmp(cmd_copy, "exit_debug") == 0)
@@ -620,6 +628,10 @@ static void FSM_StateDoorOpen(void)
         Alg_SyncMove(target_pulse, fsm_context.user_door_open_speed_pps,
                      fsm_context.user_door_accel_pps_s, fsm_context.user_door_accel_pps_s);
         fsm_context.is_moving = true;
+        Log_MotionStart(AXIS_DOOR_LEFT_MOTOR, "OPEN", fsm_context.user_door_open_speed_pps, 
+                           MM_TO_PULSE(AXIS_DOOR_LEFT_MOTOR, fsm_context.door_open_pos_mm));
+        Log_MotionStart(AXIS_DOOR_RIGHT_MOTOR, "OPEN", fsm_context.user_door_open_speed_pps, 
+                           MM_TO_PULSE(AXIS_DOOR_RIGHT_MOTOR, fsm_context.door_open_pos_mm));
     }
 
     bool pos_done = FSM_IsAxisMotionDone(AXIS_DOOR_LEFT_MOTOR) && FSM_IsAxisMotionDone(AXIS_DOOR_RIGHT_MOTOR);
@@ -640,6 +652,10 @@ static void FSM_StateDoorOpen(void)
         Alg_ForceCompleteSync(axis_mask, targets, correct_pos);
         CAN_Comm_ReportDoorSensor(DOOR_1, DOOR_SENSOR_OPEN);
         CAN_Comm_ReportDoorSensor(DOOR_2, DOOR_SENSOR_OPEN);
+        Log_MotionComplete(AXIS_DOOR_LEFT_MOTOR, "Position Reached", 
+                          MM_TO_PULSE(AXIS_DOOR_LEFT_MOTOR, fsm_context.door_open_pos_mm));
+        Log_MotionComplete(AXIS_DOOR_RIGHT_MOTOR, "Position Reached", 
+                          MM_TO_PULSE(AXIS_DOOR_RIGHT_MOTOR, fsm_context.door_open_pos_mm));
         // 流程分流
         if (fsm_context.flow_type == FLOW_TYPE_TAKEOFF)
             fsm_context.wait_takeoff_ack = true;
@@ -655,6 +671,8 @@ static void FSM_StateHomeReturn(void)
         Alg_Action_Center(fsm_context.home_target_mm);
         fsm_context.is_moving = true;
         fsm_context.state_enter_time = HAL_GetTick();
+        Log_MotionStart(AXIS_HOME_MOTOR, "HOME", fsm_context.home_search_speed_pps, 
+                       MM_TO_PULSE(AXIS_HOME_MOTOR, fsm_context.home_target_mm));
     }
 
     // 归中失败（右限位触发）：非报警/急停，等待上位处理
@@ -662,7 +680,7 @@ static void FSM_StateHomeReturn(void)
         Alg_ClearHomeRightLimitFlag();
         fsm_context.is_moving = false;
         fsm_context.home_centering_failed = true;
-        printf("HOME_RETURN failed: M1 right limit hit, waiting for retry\r\n");
+        Log_FSM_Event("HOME_RETURN", "Right Limit Hit", "M1 home right limit hit, waiting for retry");
         return;
     }
 
@@ -670,6 +688,7 @@ static void FSM_StateHomeReturn(void)
     if (Alg_GetState(0) == ALG_STATE_IDLE && !fsm_context.home_centering_failed) {
         fsm_context.is_moving = false;
         fsm_context.wait_home_ack = true; 
+        Log_MotionComplete(AXIS_HOME_MOTOR, "Position Reached", fsm_context.m1_hw_pos);
     }
 
     // 超时保护（归中失败时不触发超时故障）
@@ -694,14 +713,18 @@ static void FSM_StateDoorClose(void)
     if (FSM_CheckAllCollision()) return;
 
     if (!fsm_context.is_moving)
-    {
-        int64_t target_pulse[3] = {0};
-        target_pulse[HW_AXIS_TO_ALG(AXIS_DOOR_LEFT_MOTOR)] = MM_TO_PULSE(AXIS_DOOR_LEFT_MOTOR, DOOR_CLOSE_POS_MM);
-        target_pulse[HW_AXIS_TO_ALG(AXIS_DOOR_RIGHT_MOTOR)] = MM_TO_PULSE(AXIS_DOOR_RIGHT_MOTOR, DOOR_CLOSE_POS_MM);
-        Alg_SyncMove(target_pulse, fsm_context.user_door_close_speed_pps,
-                     fsm_context.user_door_accel_pps_s, fsm_context.user_door_accel_pps_s);
-        fsm_context.is_moving = true;
-    }
+        {
+            int64_t target_pulse[3] = {0};
+            target_pulse[HW_AXIS_TO_ALG(AXIS_DOOR_LEFT_MOTOR)] = MM_TO_PULSE(AXIS_DOOR_LEFT_MOTOR, DOOR_CLOSE_POS_MM);
+            target_pulse[HW_AXIS_TO_ALG(AXIS_DOOR_RIGHT_MOTOR)] = MM_TO_PULSE(AXIS_DOOR_RIGHT_MOTOR, DOOR_CLOSE_POS_MM);
+            Alg_SyncMove(target_pulse, fsm_context.user_door_close_speed_pps,
+                         fsm_context.user_door_accel_pps_s, fsm_context.user_door_accel_pps_s);
+            fsm_context.is_moving = true;
+            Log_MotionStart(AXIS_DOOR_LEFT_MOTOR, "CLOSE", fsm_context.user_door_close_speed_pps, 
+                           MM_TO_PULSE(AXIS_DOOR_LEFT_MOTOR, DOOR_CLOSE_POS_MM));
+            Log_MotionStart(AXIS_DOOR_RIGHT_MOTOR, "CLOSE", fsm_context.user_door_close_speed_pps, 
+                           MM_TO_PULSE(AXIS_DOOR_RIGHT_MOTOR, DOOR_CLOSE_POS_MM));
+        }
 
     bool pos_done = FSM_IsAxisMotionDone(AXIS_DOOR_LEFT_MOTOR) && FSM_IsAxisMotionDone(AXIS_DOOR_RIGHT_MOTOR);
     bool sensor_done = SensorDetect_IsDoorClamped(1) || SensorDetect_IsDoorClamped(2);  // 任一扇夹紧即算完成
@@ -717,6 +740,8 @@ static void FSM_StateDoorClose(void)
         Alg_ForceCompleteSync(axis_mask, targets, correct_pos);
         CAN_Comm_ReportDoorSensor(DOOR_1, DOOR_SENSOR_CLOSED);
         CAN_Comm_ReportDoorSensor(DOOR_2, DOOR_SENSOR_CLOSED);
+        Log_MotionComplete(AXIS_DOOR_LEFT_MOTOR, "Position Reached", 0);
+        Log_MotionComplete(AXIS_DOOR_RIGHT_MOTOR, "Position Reached", 0);
         FSM_SET_STATE(SYS_STATE_IDLE, TRANS_REASON_COMPLETE);
     }
 }
@@ -729,7 +754,7 @@ static void FSM_StateFault(void)
     }
 
     if (!fsm_context.emergency_stop_active && fsm_context.fault_code == FAULT_CODE_E_STOP) {
-        printf("FSM: Emergency stop released, auto clearing fault.\r\n");
+        Log_FSM_Event("FAULT", "Emergency Stop Released", "Auto clearing fault");
         DroneDoorFSM_ClearFault();
         return;
     }
@@ -742,6 +767,7 @@ static void FSM_StateDebug(void)
 {
     if (FSM_CheckAllCollision() || FSM_CheckMotorAlarms())
     {
+        Log_FSM_Event("DEBUG", "Fault Triggered", "Collision or motor alarm during debug");
         FSM_TriggerFault(FAULT_CODE_COLLISION);
         return;
     }
@@ -752,7 +778,8 @@ static void FSM_StateDebug(void)
 /* 状态进入函数 */
 static void FSM_EnterIdle(void)
 {
-    printf("Enter IDLE\r\n");
+    Log_FSM_StateChange(DroneDoorFSM_GetStateDescription(fsm_context.previous_state), 
+                       "IDLE", "Normal Transition", NULL);
     // 停机统一由各状态 Exit 函数执行，进入 IDLE 不再重复停止
     fsm_context.flow_type = FLOW_TYPE_NONE;
     fsm_context.wait_home_ack = false;
@@ -762,14 +789,18 @@ static void FSM_EnterIdle(void)
 
 static void FSM_EnterDoorOpen(void)
 {
-    printf("Enter DOOR_OPEN, Flow:%d\r\n", fsm_context.flow_type);
+    const char* flow_str = (fsm_context.flow_type == FLOW_TYPE_LANDING) ? "LANDING" : 
+                          (fsm_context.flow_type == FLOW_TYPE_TAKEOFF) ? "TAKEOFF" : "UNKNOWN";
+    Log_FSM_StateChange(DroneDoorFSM_GetStateDescription(fsm_context.previous_state), 
+                       "DOOR_OPEN", "Command Triggered", flow_str);
     fsm_context.is_moving = false;
     fsm_context.door_opened = false;
 }
 
 static void FSM_EnterHomeReturn(void)
 {
-    printf("Enter HOME_RETURN\r\n");
+    Log_FSM_StateChange(DroneDoorFSM_GetStateDescription(fsm_context.previous_state), 
+                       "HOME_RETURN", "Command Triggered", NULL);
     fsm_context.is_moving = false;
     fsm_context.wait_home_ack = false;
     fsm_context.home_centering_failed = false;
@@ -778,14 +809,19 @@ static void FSM_EnterHomeReturn(void)
 
 static void FSM_EnterDoorClose(void)
 {
-    printf("Enter DOOR_CLOSE\r\n");
+    Log_FSM_StateChange(DroneDoorFSM_GetStateDescription(fsm_context.previous_state), 
+                       "DOOR_CLOSE", "Command Triggered", NULL);
     fsm_context.is_moving = false;
     fsm_context.door_closed = false;
 }
 
 static void FSM_EnterFault(void)
 {
-    printf("Enter FAULT Code:0x%04X\r\n", fsm_context.fault_code);
+    char fault_desc[64];
+    snprintf(fault_desc, sizeof(fault_desc), "Code:0x%04X", fsm_context.fault_code);
+    Log_FSM_StateChange(DroneDoorFSM_GetStateDescription(fsm_context.previous_state), 
+                       "FAULT", "Fault Triggered", fault_desc);
+    Log_FaultTrigger(fsm_context.fault_code, "State Transition", "Entered fault state");
     fsm_context.emergency_stop_active = true;
     fsm_context.is_moving = false;
     FSM_StopAllMotors();
@@ -794,18 +830,34 @@ static void FSM_EnterFault(void)
 
 static void FSM_EnterDebug(void)
 {
-    printf("Enter DEBUG\r\n");
+    Log_FSM_StateChange(DroneDoorFSM_GetStateDescription(fsm_context.previous_state), 
+                       "DEBUG", "Manual Debug", NULL);
     fsm_context.is_moving = false;
 }
 
 /* 状态退出函数 */
-static void FSM_ExitIdle(void)  { printf("Exit IDLE\r\n"); }
-static void FSM_ExitDoorOpen(void) { Alg_StopAll(false); printf("Exit DOOR_OPEN\r\n"); }
-static void FSM_ExitHomeReturn(void) { Alg_StopAll(false); printf("Exit HOME_RETURN\r\n"); }
-static void FSM_ExitDoorClose(void) { Alg_StopAll(false); printf("Exit DOOR_CLOSE\r\n"); }
+static void FSM_ExitIdle(void)  
+{ 
+    Log_FSM_Event("IDLE", "Exit", "Leaving idle state"); 
+}
+static void FSM_ExitDoorOpen(void) 
+{ 
+    Alg_StopAll(false); 
+    Log_FSM_Event("DOOR_OPEN", "Exit", "Stopping all motors"); 
+}
+static void FSM_ExitHomeReturn(void) 
+{ 
+    Alg_StopAll(false); 
+    Log_FSM_Event("HOME_RETURN", "Exit", "Stopping all motors"); 
+}
+static void FSM_ExitDoorClose(void) 
+{ 
+    Alg_StopAll(false); 
+    Log_FSM_Event("DOOR_CLOSE", "Exit", "Stopping all motors"); 
+}
 static void FSM_ExitFault(void)
 {
-    printf("Exit FAULT\r\n");
+    Log_FSM_Event("FAULT", "Exit", "Clearing fault and returning to idle");
     fsm_context.emergency_stop_active = false;
     fsm_context.fault_cleared = true;
     fsm_context.fault_code = FAULT_CODE_NONE;
@@ -813,7 +865,7 @@ static void FSM_ExitFault(void)
 static void FSM_ExitDebug(void)
 {
     Alg_StopAll(true);
-    printf("Exit DEBUG\r\n");
+    Log_FSM_Event("DEBUG", "Exit", "Stopping debug mode");
 }
 
 /* 底层辅助工具函数 */
@@ -835,6 +887,37 @@ static bool FSM_IsAxisMotionDone(uint8_t hw_axis)
 
 static void FSM_TriggerFault(uint16_t fault_code)
 {
+    const char* reason_str;
+    // 注意：FAULT_CODE_COLLISION 与 FAULT_CODE_E_STOP 值相同(0x10)，
+    //       FAULT_CODE_Z_AXIS_LIMIT 与 FAULT_CODE_SENSOR_ERROR 值相同(0x12)，
+    //       因此用 if-else 链而不是 switch，避免重复 case。
+    if (fault_code == FAULT_CODE_E_STOP) {
+        reason_str = "EMERGENCY STOP";
+    } else if (fault_code == FAULT_CODE_COLLISION) {
+        reason_str = "COLLISION SENSOR";
+    } else if (fault_code == FAULT_CODE_MOTOR1_ALARM) {
+        reason_str = "MOTOR1 ALARM";
+    } else if (fault_code == FAULT_CODE_MOTOR2_ALARM) {
+        reason_str = "MOTOR2 ALARM";
+    } else if (fault_code == FAULT_CODE_MOTOR3_ALARM) {
+        reason_str = "MOTOR3 ALARM";
+    } else if (fault_code == FAULT_CODE_Z_AXIS_LIMIT) {
+        reason_str = "Z-AXIS LIMIT";
+    } else if (fault_code == FAULT_CODE_TIMEOUT) {
+        reason_str = "MOTION TIMEOUT";
+    } else if (fault_code == FAULT_CODE_SENSOR_ERROR) {
+        reason_str = "SENSOR ERROR";
+    } else if (fault_code == FAULT_CODE_COMM_ERROR) {
+        reason_str = "COMM ERROR";
+    } else if (fault_code == FAULT_CODE_WATCHDOG_RESET) {
+        reason_str = "WATCHDOG RESET";
+    } else if (fault_code == FAULT_CODE_MOTOR_ALARM) {
+        reason_str = "MOTOR ALARM";
+    } else {
+        reason_str = "UNKNOWN";
+    }
+    Log_FaultTrigger(fault_code, reason_str, 
+                    DroneDoorFSM_GetStateDescription(fsm_context.current_state));
     fsm_context.fault_code = fault_code;
     fsm_context.fault_cleared = true;
     FSM_SET_STATE(SYS_STATE_FAULT, TRANS_REASON_FAULT);
@@ -847,18 +930,47 @@ static bool FSM_CheckAllCollision(void)
         SensorStatus_t* s = SensorDetect_GetSensorStatus(t);
         if (s && s->state == SENSOR_STATE_TRIGGERED) {
             fsm_context.collision_detected = true;
+            last_collision_sensor = t;   // 记录触发来源，供触发故障时打印一次
             return true;
         }
     }
     fsm_context.collision_detected = false;
+    last_collision_sensor = SENSOR_TYPE_UNKNOWN;
     return false;
 }
 
 static bool FSM_CheckMotorAlarms(void)
 {
-    return SensorDetect_IsMotorAlarm(1) || 
-           SensorDetect_IsMotorAlarm(2) || 
-           SensorDetect_IsMotorAlarm(3);
+    uint8_t alarm_motor = 0;
+    if (SensorDetect_IsMotorAlarm(1)) {
+        alarm_motor = 1;
+    } else if (SensorDetect_IsMotorAlarm(2)) {
+        alarm_motor = 2;
+    } else if (SensorDetect_IsMotorAlarm(3)) {
+        alarm_motor = 3;
+    }
+    last_alarm_motor = alarm_motor;   // 记录报警电机，供触发故障时打印一次
+    return alarm_motor != 0;
+}
+
+/**
+ * @brief 打印碰撞/电机报警的具体来源（触发故障时调用一次，避免刷屏）
+ * @retval 无
+ */
+static void FSM_LogFaultSource(bool motor_alarm, bool collision)
+{
+    if (collision && last_collision_sensor != SENSOR_TYPE_UNKNOWN) {
+        char sensor_name[24];
+        snprintf(sensor_name, sizeof(sensor_name), "EXT%d", last_collision_sensor - SENSOR_TYPE_EXT1);
+        Log_SensorEvent(sensor_name, "COLLISION", true,
+                       "Collision detected during motion -> FAULT");
+    }
+    if (motor_alarm && last_alarm_motor != 0) {
+        char motor_name[16];
+        snprintf(motor_name, sizeof(motor_name), "MOTOR%d", last_alarm_motor);
+        Log_SensorEvent(motor_name, "ALARM", true,
+                       "Motor alarm during motion -> FAULT");
+    }
 }
 
 static bool FSM_CheckEmergencyStop(void)
@@ -880,7 +992,7 @@ static void FSM_StopAllMotors(void)
  */
 void EmergencyStopAllMotors(void)
 {
-    printf("EMERGENCY STOP!\r\n");
+    LOG_FSM("EMERGENCY STOP! Motion halted by hardware fault");
     // 停机由 HandleEmergencyStop -> FSM_EnterFault 统一执行（停止脉冲输出）
     DroneDoorFSM_HandleEmergencyStop();
 }
@@ -908,5 +1020,5 @@ void EmergencyStop_Release(void)
     // 清除故障码（FAULT -> IDLE，FSM_EnterIdle 已统一停机，避免重复）
     DroneDoorFSM_ClearFault();
     
-    printf("Emergency stop released, system back to IDLE.\r\n");
+    LOG_FSM("Emergency stop released, system back to IDLE");
 }
