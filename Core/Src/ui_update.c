@@ -50,6 +50,44 @@ static void set_led_color(lv_obj_t *led, lv_color_t color)
     lv_led_set_brightness(led, 255);
 }
 
+// ==================== mm 换算辅助 ====================
+// 换算关系：1mm = SUBDIV / LEAD_MM 脉冲（当前 LEAD_MM=5, SUBDIV=2000 → 1mm=400脉冲）
+// 说明：Alg_PulseToMm 会对负脉冲取绝对值且向下取整，无法满足"带符号+四舍五入"，
+//       故在此自行换算（系数与 motion_alg.c 一致）。
+
+// 位置脉冲 → 带符号毫米（四舍五入）
+static int64_t pos_to_mm(uint8_t hw_axis, int64_t pulse)
+{
+    uint32_t subdiv = 2000;
+    switch (hw_axis) {
+        case 1: subdiv = SUBDIV_AXIS1; break;
+        case 2: subdiv = SUBDIV_AXIS2; break;
+        case 3: subdiv = SUBDIV_AXIS3; break;
+        default: break;
+    }
+    if (subdiv == 0) return 0;
+    int64_t half = (int64_t)subdiv / 2;
+    if (pulse >= 0) {
+        return (pulse * (int64_t)LEAD_MM + half) / subdiv;
+    } else {
+        return (pulse * (int64_t)LEAD_MM - half) / subdiv;
+    }
+}
+
+// 速度 PPS → mm/s（四舍五入，速度无符号）
+static uint32_t pps_to_mms(uint8_t hw_axis, uint32_t pps)
+{
+    uint32_t subdiv = 2000;
+    switch (hw_axis) {
+        case 1: subdiv = SUBDIV_AXIS1; break;
+        case 2: subdiv = SUBDIV_AXIS2; break;
+        case 3: subdiv = SUBDIV_AXIS3; break;
+        default: break;
+    }
+    if (subdiv == 0) return 0;
+    return (uint32_t)(((uint64_t)pps * LEAD_MM + subdiv / 2) / subdiv);
+}
+
 // ==================== 主更新函数 ====================
 void ui_update_data(void)
 {
@@ -150,7 +188,8 @@ void ui_update_data(void)
         lv_obj_t *pos_lbls[3] = { ui_ctx.main_pos1_label, ui_ctx.main_pos2_label, ui_ctx.main_pos3_label };
         for (int i = 0; i < 3; i++) {
             if (pos_lbls[i]) {
-                sprintf(buf, "M%d: %ld", i + 1, (long)pos[i]);
+                int64_t mm = pos_to_mm(i + 1, pos[i]);
+                sprintf(buf, "M%d:%ldmm,%ldpulse", i + 1, (long)mm, (long)pos[i]);
                 lv_label_set_text(pos_lbls[i], buf);
             }
         }
@@ -159,7 +198,8 @@ void ui_update_data(void)
             lv_obj_t *lbl = (i == 0) ? ui_ctx.main_speed1_label :
                             (i == 1) ? ui_ctx.main_speed2_label : ui_ctx.main_speed3_label;
             if (lbl) {
-                sprintf(buf, "M%d Speed: %lu", i + 1, speed[i]);
+                uint32_t mms = pps_to_mms(i + 1, speed[i]);
+                sprintf(buf, "M%d:%lumm/s,%lupps", i + 1, (unsigned long)mms, (unsigned long)speed[i]);
                 lv_label_set_text(lbl, buf);
                 lv_obj_set_style_text_color(lbl, speed_color(speed[i]), 0);
             }

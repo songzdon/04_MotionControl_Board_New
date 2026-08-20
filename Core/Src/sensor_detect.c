@@ -241,6 +241,7 @@ void SensorDetect_HandleInterrupt(uint16_t GPIO_Pin)
                     Log_SensorEvent("MOTOR1_ALARM", "ALARM_TRIGGERED",
                                    current_state, "Motor 1 alarm active");
                 } else {
+                    alarmStatus.motor1_alarm = false;   // 报警释放，清除锁存
                     Log_SensorEvent("MOTOR1_ALARM", "ALARM_CLEARED",
                                    current_state, "Motor 1 alarm released");
                 }
@@ -258,6 +259,7 @@ void SensorDetect_HandleInterrupt(uint16_t GPIO_Pin)
                     Log_SensorEvent("MOTOR2_ALARM", "ALARM_TRIGGERED",
                                    current_state, "Motor 2 alarm active");
                 } else {
+                    alarmStatus.motor2_alarm = false;   // 报警释放，清除锁存
                     Log_SensorEvent("MOTOR2_ALARM", "ALARM_CLEARED",
                                    current_state, "Motor 2 alarm released");
                 }
@@ -275,6 +277,7 @@ void SensorDetect_HandleInterrupt(uint16_t GPIO_Pin)
                     Log_SensorEvent("MOTOR3_ALARM", "ALARM_TRIGGERED",
                                    current_state, "Motor 3 alarm active");
                 } else {
+                    alarmStatus.motor3_alarm = false;   // 报警释放，清除锁存
                     Log_SensorEvent("MOTOR3_ALARM", "ALARM_CLEARED",
                                    current_state, "Motor 3 alarm released");
                 }
@@ -907,6 +910,11 @@ static void SensorDetect_PollMotorAlarm(uint8_t motor)
         snprintf(sensor_name, sizeof(sensor_name), "MOTOR%d", motor);
         Log_SensorEvent(sensor_name, "ALARM_TRIGGERED", true, "Polled motor alarm active");
     } else {
+        // 报警释放：清除锁存标志，使系统可在报警消失后自动恢复
+        // （原实现只打印不清除，导致 alarmStatus.motorX_alarm 置位后永远为 true，无法恢复）
+        if (motor == 1) alarmStatus.motor1_alarm = false;
+        else if (motor == 2) alarmStatus.motor2_alarm = false;
+        else if (motor == 3) alarmStatus.motor3_alarm = false;
         char sensor_name[16];
         snprintf(sensor_name, sizeof(sensor_name), "MOTOR%d", motor);
         Log_SensorEvent(sensor_name, "ALARM_CLEARED", false, "Polled motor alarm released");

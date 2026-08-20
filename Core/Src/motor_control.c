@@ -212,16 +212,18 @@ void MC_StopPulse(uint8_t motor)
     
     MotorHwHandle_t* motor_hw = &motorHwStatus[motor - 1];
     
-    // 已处于停止状态：重复停止不打印
-    if (motor_hw->state == MOTOR_HW_STOP) return;
+    // 记录停止前状态，用于控制"首次停止才打印"，避免重复停止刷屏
+    bool was_running = (motor_hw->state == MOTOR_HW_RUN);
     
-    // 停止PWM输出（保持ENA使能维持电机锁轴）
+    // 无论 state 是否已标记为 STOP，都强制停止 PWM 输出。
+    // 原因：state 可能与硬件状态不同步（例如脚本/中断路径先改了 state、
+    // 或此前一次停止未真正停掉 PWM），若此处因 state==STOP 提前返回，
+    // 将导致"按下停止却停不掉电机"。HAL_TIM_PWM_Stop 幂等，重复调用无副作用。
     MOTOR_PWM_STOP(motor);
     motor_hw->current_pps = 0;
-    
     motor_hw->state = MOTOR_HW_STOP;
     
-    printf("Motor %d pulse output stopped\r\n", motor);
+    if (was_running) printf("Motor %d pulse output stopped\r\n", motor);
 }
 
 /**

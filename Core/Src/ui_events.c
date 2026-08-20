@@ -72,7 +72,7 @@ void ui_key_event(uint8_t key_id, bool pressed)
             switch (key_id) {
                 case 1: ProcessSystemCommand("open"); break;
                 case 2: ProcessSystemCommand("close"); break;
-                case 3: ProcessSystemCommand("home"); break;   // 固定回零 M1
+                case 3: ProcessSystemCommand("fsm_home"); break;   // 固定回零 M1
                 case 4: ProcessSystemCommand("stop"); break;
                 default: break;
             }

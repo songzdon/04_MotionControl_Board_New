@@ -145,17 +145,17 @@ static void create_page_main(void)
 
     // M1 位置 + 进度条
     ui_ctx.main_pos1_label = lv_label_create(col_left);
-    lv_label_set_text(ui_ctx.main_pos1_label, "M1: 0");
+    lv_label_set_text(ui_ctx.main_pos1_label, "M1:0mm,0pulse");
     lv_obj_set_style_text_font(ui_ctx.main_pos1_label, &lv_font_montserrat_14, 0);
 
     // M2 位置 + 进度条
     ui_ctx.main_pos2_label = lv_label_create(col_left);
-    lv_label_set_text(ui_ctx.main_pos2_label, "M2: 0");
+    lv_label_set_text(ui_ctx.main_pos2_label, "M2:0mm,0pulse");
     lv_obj_set_style_text_font(ui_ctx.main_pos2_label, &lv_font_montserrat_14, 0);
 
     // M3 位置 + 进度条
     ui_ctx.main_pos3_label = lv_label_create(col_left);
-    lv_label_set_text(ui_ctx.main_pos3_label, "M3: 0");
+    lv_label_set_text(ui_ctx.main_pos3_label, "M3:0mm,0pulse");
     lv_obj_set_style_text_font(ui_ctx.main_pos3_label, &lv_font_montserrat_14, 0);
 
     // 右列：速度
@@ -170,20 +170,20 @@ static void create_page_main(void)
     lv_obj_set_flex_align(col_right, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
     lv_obj_t *lbl_speed_title = lv_label_create(col_right);
-    lv_label_set_text(lbl_speed_title, "SPEED (PPS)");
+    lv_label_set_text(lbl_speed_title, "SPEED");
     lv_obj_set_style_text_font(lbl_speed_title, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(lbl_speed_title, lv_color_hex(0x888888), 0);
 
     ui_ctx.main_speed1_label = lv_label_create(col_right);
-    lv_label_set_text(ui_ctx.main_speed1_label, "M1: 0");
+    lv_label_set_text(ui_ctx.main_speed1_label, "M1:0mm/s,0pps");
     lv_obj_set_style_text_font(ui_ctx.main_speed1_label, &lv_font_montserrat_14, 0);
 
     ui_ctx.main_speed2_label = lv_label_create(col_right);
-    lv_label_set_text(ui_ctx.main_speed2_label, "M2: 0");
+    lv_label_set_text(ui_ctx.main_speed2_label, "M2:0mm/s,0pps");
     lv_obj_set_style_text_font(ui_ctx.main_speed2_label, &lv_font_montserrat_14, 0);
 
     ui_ctx.main_speed3_label = lv_label_create(col_right);
-    lv_label_set_text(ui_ctx.main_speed3_label, "M3: 0");
+    lv_label_set_text(ui_ctx.main_speed3_label, "M3:0mm/s,0pps");
     lv_obj_set_style_text_font(ui_ctx.main_speed3_label, &lv_font_montserrat_14, 0);
 
     // ---- 门状态行 ----

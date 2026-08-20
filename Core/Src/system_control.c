@@ -300,8 +300,8 @@ void PrintSystemStatus(void)
 }
 
 /* ==================== 急停轮询（软件消抖） ==================== */
-#define ESTOP_ENABLED       0   // 1=启用急停按钮检测；0=禁用（调试阶段临时禁用）
-#define ESTOP_DEBOUNCE_MS   100  // 电平稳定确认时间(ms)，滤除按钮机械抖动与线缆干扰
+#define ESTOP_ENABLED       1   // 1=启用急停按钮检测；0=禁用（调试阶段临时禁用）
+#define ESTOP_DEBOUNCE_MS   20  // 电平稳定确认时间(ms)，滤除按钮机械抖动与线缆干扰
 
 static bool estop_last_confirmed = false;  // 上次确认状态：true=按下, false=释放
 static bool estop_debounce_active = false; // 消抖进行中
