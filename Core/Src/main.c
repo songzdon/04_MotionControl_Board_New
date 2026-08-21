@@ -21,6 +21,7 @@
 #include "can.h"
 #include "iwdg.h"
 #include "rtc.h"
+#include "stm32f4xx_hal_gpio.h"
 #include "tim.h"
 #include "usart.h"
 #include "gpio.h"
@@ -142,6 +143,7 @@ int main(void)
 
   // 设置按键回调
   KEY_SetEventHandler(KEY_EventHandler);
+   
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -153,12 +155,14 @@ int main(void)
     uint32_t current_time = HAL_GetTick();
 #if SYS_DEBUG_ENABLE
     KEY_Process();              // 按键扫描
+    SafetyLight_Update();       // 独立红黄绿安全灯与蜂鸣器
 #else
     KEY_Process();              // 按键扫描
     Alg_MotionTask();           // 运动算法更新
     SensorDetect_PollSensors(); // 轮询非中断传感器
     MC_HwTask();                // 电机底层硬件巡检（报警检测）
     LED_Update();
+    SafetyLight_Update();
     ProcessSystemCommands();    // 串口命令处理
     CAN_ProcessIncomingMessages(); // CAN消息处理
     DroneDoorFSM_Process();     // 状态机主循环

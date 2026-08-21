@@ -22,6 +22,8 @@ void LED_SetAll(uint8_t state);
   */
 void LED_Update(void);
 
+void SafetyLight_Update(void);
+
 /**
  * @brief  获取指定LED的当前电平状态
  * @param  led_num: LED编号 (0-3)

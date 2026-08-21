@@ -109,6 +109,14 @@ void Error_Handler(void);
 #define LED2_GPIO_Port GPIOF
 #define LED3_Pin GPIO_PIN_10
 #define LED3_GPIO_Port GPIOF
+#define SAFETY_BUZZER_Pin GPIO_PIN_7
+#define SAFETY_BUZZER_GPIO_Port GPIOD
+#define SAFETY_GREEN_Pin GPIO_PIN_15
+#define SAFETY_GREEN_GPIO_Port GPIOG
+#define SAFETY_YELLOW_Pin GPIO_PIN_1
+#define SAFETY_YELLOW_GPIO_Port GPIOF
+#define SAFETY_RED_Pin GPIO_PIN_2
+#define SAFETY_RED_GPIO_Port GPIOF
 #define KEY0_Pin GPIO_PIN_0
 #define KEY0_GPIO_Port GPIOE
 #define KEY1_Pin GPIO_PIN_1

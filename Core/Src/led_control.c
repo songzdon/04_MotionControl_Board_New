@@ -46,7 +46,7 @@
 
 /* Private variables ---------------------------------------------------------*/
 /* USER CODE BEGIN PV */
-
+static uint32_t last_led_time = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -162,6 +162,45 @@ void LED_Update(void)
         LED_BlinkFast(LED3_Pin, LED3_GPIO_Port);
     } else {
         LED_On(LED3_Pin, LED3_GPIO_Port);
+    }
+}
+
+/**
+ * @brief 更新独立安全灯和蜂鸣器
+ * @note 三色灯只常亮/熄灭；故障或急停时蜂鸣器按250ms间歇鸣叫；输出高电平有效
+ */
+void SafetyLight_Update(void)
+{
+    static uint32_t buzzer_tick = 0;
+    static bool buzzer_on = false;
+    static bool fault_active_last = false;
+    uint32_t now = HAL_GetTick();
+    SystemState_t state = DroneDoorFSM_GetCurrentState();
+    bool fault_active = DroneDoorFSM_CheckEmergencyStop() || (state == SYS_STATE_FAULT);
+
+    if((now - last_led_time) < 60)   return;
+    
+    last_led_time = now;
+
+    if(state == SYS_STATE_IDLE) {
+        HAL_GPIO_WritePin(SAFETY_GREEN_GPIO_Port, SAFETY_GREEN_Pin, GPIO_PIN_RESET);
+        HAL_GPIO_WritePin(SAFETY_YELLOW_GPIO_Port, SAFETY_YELLOW_Pin, GPIO_PIN_SET);
+        HAL_GPIO_WritePin(SAFETY_RED_GPIO_Port, SAFETY_RED_Pin, GPIO_PIN_SET);
+    }
+    else if (fault_active) {
+        HAL_GPIO_WritePin(SAFETY_GREEN_GPIO_Port, SAFETY_GREEN_Pin, GPIO_PIN_SET);
+        HAL_GPIO_WritePin(SAFETY_YELLOW_GPIO_Port, SAFETY_YELLOW_Pin, GPIO_PIN_SET);
+        HAL_GPIO_WritePin(SAFETY_RED_GPIO_Port, SAFETY_RED_Pin, GPIO_PIN_RESET);
+    }
+    else if (state == SYS_STATE_DOOR_OPEN || state == SYS_STATE_HOME_RETURN || state == SYS_STATE_DOOR_CLOSE) {
+        HAL_GPIO_WritePin(SAFETY_GREEN_GPIO_Port, SAFETY_GREEN_Pin, GPIO_PIN_SET);
+        HAL_GPIO_WritePin(SAFETY_YELLOW_GPIO_Port, SAFETY_YELLOW_Pin, GPIO_PIN_RESET);
+        HAL_GPIO_WritePin(SAFETY_RED_GPIO_Port, SAFETY_RED_Pin, GPIO_PIN_SET);
+    }
+    else {
+        HAL_GPIO_WritePin(SAFETY_GREEN_GPIO_Port, SAFETY_GREEN_Pin, GPIO_PIN_SET);
+        HAL_GPIO_WritePin(SAFETY_YELLOW_GPIO_Port, SAFETY_YELLOW_Pin, GPIO_PIN_SET);
+        HAL_GPIO_WritePin(SAFETY_RED_GPIO_Port, SAFETY_RED_Pin, GPIO_PIN_SET);
     }
 }
 
