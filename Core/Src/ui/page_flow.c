@@ -142,6 +142,26 @@ static bool page_input(PageBase_t *self, const InputEvent_t *evt)
         return true;
     }
 
+    if (evt->key_id == 3) {
+        /* 取消：停止当前流程并回 IDLE（仅业务流程/运动中状态可取消）
+         * 门停在当前位置，位置基准(homed)仍有效，可用 open/close 继续 */
+        switch (st) {
+            case SYS_STATE_DOOR_OPENING:
+            case SYS_STATE_DOOR_OPEN_WAIT:
+            case SYS_STATE_HOME_CENTERING:
+            case SYS_STATE_HOME_ACK_WAIT:
+            case SYS_STATE_HOME_FAILED_WAIT:
+            case SYS_STATE_DOOR_CLOSING:
+                ProcessSystemCommand("stop");
+                printf("Flow cancelled -> IDLE\r\n");
+                break;
+            default:
+                printf("Nothing to cancel in current state\r\n");
+                break;
+        }
+        return true;
+    }
+
     if (evt->key_id == 4) {
         /* 手动刷新显示 */
         App_RequestRefresh();
@@ -227,7 +247,7 @@ static void page_create(PageBase_t *self)
     UI_HintLabelCreate(hint, "KEY0:Page");
     UI_HintLabelCreate(hint, "KEY1:Flow");
     UI_HintLabelCreate(hint, "KEY2:Next");
-    UI_HintLabelCreate(hint, "KEY3:---");
+    UI_HintLabelCreate(hint, "KEY3:Cancel");
     UI_HintLabelCreate(hint, "KEY4:Refr");
 
     lv_obj_add_flag(page, LV_OBJ_FLAG_HIDDEN);

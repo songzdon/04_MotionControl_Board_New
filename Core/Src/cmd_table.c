@@ -85,7 +85,9 @@ static void cmd_stop(int argc, char **argv)
 {
     (void)argc; (void)argv;
     Alg_StopAll(false);
-    printf("All axes stopped\r\n");
+    /* 停止电机后回 IDLE 并清除流程类型（取消/停止统一入口） */
+    FSM_DispatchEvent(EVT_STOP, (FsmEventParam_t){0});
+    printf("All axes stopped, flow -> IDLE\r\n");
 }
 
 /* ===================== 系统命令（旁路） ===================== */
