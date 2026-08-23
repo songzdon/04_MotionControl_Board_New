@@ -44,7 +44,7 @@ static void disp_flush(lv_disp_drv_t * disp_drv, const lv_area_t * area, lv_colo
 /**********************
  *   GLOBAL FUNCTIONS
  **********************/
-#define MY_DISP_BUF_SIZE    (MY_DISP_HOR_RES * 20)
+#define MY_DISP_BUF_SIZE    (MY_DISP_HOR_RES * 40)
 // 显示缓冲放 CCM RAM（0x10000000，64KB），腾出普通 RAM 给 LVGL 内存池
 static lv_color_t buf_1[MY_DISP_BUF_SIZE] __attribute__((section(".ccmram")));
 void lv_port_disp_init(void)

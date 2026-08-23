@@ -346,7 +346,7 @@ const CmdEntry_t g_cmd_table[] = {
     { CMD_LOG,          "log",       CMD_STATE_ALL,    0, cmd_log          },
 
     /* ---- 流程事件触发命令（串口测试/调试） ---- */
-    { CMD_HOME_CMD,     "home",       CMD_STATE_DOOR_OPEN_WAIT, 0, cmd_home_cmd   },
+    { CMD_HOME_CMD,     "home",       CMD_STATE_DOOR_OPEN_WAIT | CMD_STATE_HOME_FAILED_WAIT, 0, cmd_home_cmd   },
     { CMD_HOME_ACK,     "home_ack",   CMD_STATE_HOME_ACK_WAIT,  0, cmd_home_ack   },
     { CMD_TAKEOFF_ACK,  "takeoff_ack",CMD_STATE_DOOR_OPEN_WAIT, 0, cmd_takeoff_ack},
 

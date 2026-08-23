@@ -82,8 +82,11 @@ void ProcessSystemCommands(void)
             ProcessSystemCommand(command_buffer);
         } else {
             USART_ClearDataLength();
-            printf("Command too long or empty, buffer cleared\r\n");
-            PrintCurrentPrompt();
+            if (rxLen >= 100) {
+                printf("Command too long (%u bytes), buffer cleared\r\n", rxLen);
+                PrintCurrentPrompt();
+            }
+            /* rxLen == 0：空帧静默忽略 */
         }
     }
 }

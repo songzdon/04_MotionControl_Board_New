@@ -3,6 +3,7 @@
 #include "ui/ui_common.h"
 #include "ui/app.h"
 #include "drone_door_fsm.h"
+#include "motion_alg.h"
 #include "system_control.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,6 +28,15 @@ typedef struct {
 } FlowPriv_t;
 
 static FlowPriv_t* priv_of(PageBase_t *self) { return (FlowPriv_t*)self->priv; }
+
+/* 当前有效流程：业务流程中以 FSM 真实 flow_type 为准（兼容 CAN/串口启动），IDLE 用 UI 选择 */
+static uint8_t effective_flow(FlowPriv_t *p)
+{
+    FSM_Context_t *c = FSM_GetContext();
+    if (c->flow_type == FLOW_TYPE_TAKEOFF) return 1;
+    if (c->flow_type == FLOW_TYPE_LANDING) return 0;
+    return p->flow_sel;
+}
 
 /* 步骤名称 */
 static const char* const g_landing_names[FLOW_MAX_STEPS] = {
@@ -61,10 +71,10 @@ static void flow_apply(FlowPriv_t *p)
             hint = "Opening doors...";
             break;
         case SYS_STATE_DOOR_OPEN_WAIT:
-            /* 需按当前选中的流程区分等待目标 */
+            /* 按 FSM 真实流程类型区分等待目标（避免与 CAN/串口启动的流程不一致） */
             l[0] = STEP_DONE; t[0] = STEP_DONE;
-            if (p->flow_sel == 0) { l[1] = STEP_WAIT; hint = "Press KEY2: send home cmd"; }
-            else                  { t[1] = STEP_WAIT; hint = "Press KEY2: send takeoff ack"; }
+            if (effective_flow(p) == 0) { l[1] = STEP_WAIT; hint = "Press KEY2: send home cmd"; }
+            else                        { t[1] = STEP_WAIT; hint = "Press KEY2: send takeoff ack"; }
             break;
         case SYS_STATE_HOME_CENTERING:
             l[0] = STEP_DONE; l[1] = STEP_DONE; l[2] = STEP_RUN;
@@ -84,6 +94,11 @@ static void flow_apply(FlowPriv_t *p)
             hint = "Closing doors...";
             break;
         default:
+            /* IDLE 且未回零：提示先完成上电回零才能执行业务 */
+            if (st == SYS_STATE_IDLE &&
+                !(Alg_CalibIsOriginValid(1) && Alg_CalibIsOriginValid(2) && Alg_CalibIsOriginValid(3))) {
+                hint = "Home all axes first";
+            }
             break;
     }
 
@@ -96,10 +111,10 @@ static void flow_apply(FlowPriv_t *p)
                 lv_obj_set_style_text_color(p->lbl[flow][i], step_color(s), 0);
             }
         }
-        /* 标题高亮当前选中流程 */
+        /* 标题高亮当前有效流程 */
         if (p->title[flow]) {
             lv_obj_set_style_text_color(p->title[flow],
-                (flow == p->flow_sel) ? COLOR_DARK : COLOR_DIM, 0);
+                (flow == effective_flow(p)) ? COLOR_DARK : COLOR_DIM, 0);
         }
     }
 
@@ -127,11 +142,12 @@ static bool page_input(PageBase_t *self, const InputEvent_t *evt)
 
     if (evt->key_id == 2) {
         /* 进入下一步/确认：复用命令表分发（状态位图权限自动校验） */
+        uint8_t flow = effective_flow(p);
         if (st == SYS_STATE_IDLE) {
-            ProcessSystemCommand(p->flow_sel ? "open takeoff" : "open landing");
+            ProcessSystemCommand(flow ? "open takeoff" : "open landing");
         } else if (st == SYS_STATE_DOOR_OPEN_WAIT) {
-            if (p->flow_sel == 0) ProcessSystemCommand("home");
-            else                  ProcessSystemCommand("takeoff_ack");
+            if (flow == 0) ProcessSystemCommand("home");
+            else           ProcessSystemCommand("takeoff_ack");
         } else if (st == SYS_STATE_HOME_ACK_WAIT) {
             ProcessSystemCommand("home_ack");
         } else if (st == SYS_STATE_HOME_FAILED_WAIT) {
