@@ -184,20 +184,24 @@ void ui_update_data(void)
             }
         }
 
-        // 位置数字（禁用动画以节省CPU）
+        // 位置数字：只有内容变化时才改写 LVGL 标签，避免每次刷新都触发LCD重绘
+        static int64_t last_pos[3] = {INT64_MIN, INT64_MIN, INT64_MIN};
         lv_obj_t *pos_lbls[3] = { ui_ctx.main_pos1_label, ui_ctx.main_pos2_label, ui_ctx.main_pos3_label };
         for (int i = 0; i < 3; i++) {
-            if (pos_lbls[i]) {
+            if (pos_lbls[i] && pos[i] != last_pos[i]) {
+                last_pos[i] = pos[i];
                 int64_t mm = pos_to_mm(i + 1, pos[i]);
                 sprintf(buf, "M%d:%ldmm,%ldpulse", i + 1, (long)mm, (long)pos[i]);
                 lv_label_set_text(pos_lbls[i], buf);
             }
         }
-        // 速度
+        // 速度：只有PPS变化时才改写标签和颜色
+        static uint32_t last_speed[3] = {UINT32_MAX, UINT32_MAX, UINT32_MAX};
         for (int i = 0; i < 3; i++) {
             lv_obj_t *lbl = (i == 0) ? ui_ctx.main_speed1_label :
                             (i == 1) ? ui_ctx.main_speed2_label : ui_ctx.main_speed3_label;
-            if (lbl) {
+            if (lbl && speed[i] != last_speed[i]) {
+                last_speed[i] = speed[i];
                 uint32_t mms = pps_to_mms(i + 1, speed[i]);
                 sprintf(buf, "M%d:%lumm/s,%lupps", i + 1, (unsigned long)mms, (unsigned long)speed[i]);
                 lv_label_set_text(lbl, buf);

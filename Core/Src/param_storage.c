@@ -115,7 +115,23 @@ static Parameter_t parameter_table[] = {
     {PARAM_ID_HOME_SEARCH_SPEED, PARAM_TYPE_UINT16, PARAM_ACCESS_READ_WRITE, 
      sizeof(uint16_t), STORAGE_UI_HOME_SEARCH_SPEED, 0, "Home_Search_Speed", false},
     {PARAM_ID_CENTER_DIR, PARAM_TYPE_UINT16, PARAM_ACCESS_READ_WRITE,
-     sizeof(uint16_t), STORAGE_UI_CENTER_DIR, 0, "Center_Dir", false}
+        sizeof(uint16_t), STORAGE_UI_CENTER_DIR, 0, "Center_Dir", false},
+        {PARAM_ID_M1_HOME_SPEED, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
+        sizeof(uint32_t), STORAGE_UI_M1_HOME_SPEED, 0, "M1_Home_Speed", false},
+        {PARAM_ID_M1_HOME_ACCEL, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
+        sizeof(uint32_t), STORAGE_UI_M1_HOME_ACCEL, 0, "M1_Home_Accel", false},
+        {PARAM_ID_M1_END_SPEED, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
+        sizeof(uint32_t), STORAGE_UI_M1_END_SPEED, 0, "M1_End_Speed", false},
+        {PARAM_ID_M1_END_ACCEL, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
+        sizeof(uint32_t), STORAGE_UI_M1_END_ACCEL, 0, "M1_End_Accel", false},
+        {PARAM_ID_M1_ORIGIN_PULSE, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
+        sizeof(uint32_t), STORAGE_UI_M1_ORIGIN_PULSE, 0, "M1_Origin_Pulse", false},
+        {PARAM_ID_M1_END_PULSE, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
+        sizeof(uint32_t), STORAGE_UI_M1_END_PULSE, 0, "M1_End_Pulse", false},
+        {PARAM_ID_M1_CURRENT_PULSE, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
+        sizeof(uint32_t), STORAGE_UI_M1_CURRENT_PULSE, 0, "M1_Current_Pulse", false},
+        {PARAM_ID_M1_CALIB_FLAGS, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
+        sizeof(uint32_t), STORAGE_UI_M1_CALIB_FLAGS, 0, "M1_Calib_Flags", false}
 };
 
 static struct {

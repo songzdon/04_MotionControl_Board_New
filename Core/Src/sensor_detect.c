@@ -930,7 +930,7 @@ void SensorDetect_PollSensors(void)
     static uint32_t last_poll_time = 0;
     uint32_t current_tick = HAL_GetTick();
 
-    if (current_tick - last_poll_time < 20) return;
+    if (current_tick - last_poll_time < 5) return;
     last_poll_time = current_tick;
 
     // ===== 门开/夹紧 =====

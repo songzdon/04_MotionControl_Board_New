@@ -128,10 +128,8 @@ typedef struct {
 #define SENSOR_STATE_TRIGGERED     2
 
 /* 防抖时间定义（毫秒） */
-#define SENSOR_DEBOUNCE_TIME      80
+#define SENSOR_DEBOUNCE_TIME      10
 #define ALARM_DEBOUNCE_TIME       100
-#define SENSOR_PROCESS_TIME     20
-
 
 /* USER CODE END EC */
 

@@ -47,6 +47,10 @@ typedef enum {
     ALG_STATE_POSITIONING,
     ALG_STATE_HOME_SEARCH,
     ALG_STATE_DOOR_HOME_SEARCH,
+    ALG_STATE_M1_DEBUG_HOME,
+    ALG_STATE_M1_DEBUG_END_SEARCH,
+    ALG_STATE_M1_DEBUG_TO_ORIGIN,
+    ALG_STATE_M1_DEBUG_TO_END,
     ALG_STATE_ERROR
 } AlgState_t;
 
@@ -146,6 +150,16 @@ void Alg_MoveRel(uint8_t axis, int64_t relative_position, uint16_t speed, uint16
  * @retval None
  */
 void Alg_HomeSearch(uint16_t search_speed, uint16_t fine_speed, uint16_t acceleration, uint16_t deceleration, bool direction);
+
+void Alg_M1DebugHome(void);
+void Alg_M1DebugCalibrateEnd(void);
+void Alg_M1DebugMoveToEnd(void);
+void Alg_M1DebugSavePosition(void);
+void Alg_M1DebugLoadPosition(void);
+void Alg_M1DebugSetHomeParam(uint16_t speed, uint16_t acceleration);
+void Alg_M1DebugSetEndParam(uint16_t speed, uint16_t acceleration);
+void Alg_M1DebugPrintParams(void);
+bool Alg_M1DebugIsBusy(void);
 
 /**
  * @brief  门电机(M2/M3)同步运动（只作用于门轴 axis1/2，归中轴 axis0 永不参与）

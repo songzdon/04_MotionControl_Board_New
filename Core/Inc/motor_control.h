@@ -79,7 +79,7 @@ typedef struct {
 
 /* 电机宏定义 */
 #define MOTOR_SET_DIR(motor, dir)  HAL_GPIO_WritePin(motor##_DIR_GPIO_Port, motor##_DIR_Pin, \
-                                                   ((dir) == true) ? GPIO_PIN_RESET : GPIO_PIN_SET)
+                                                   ((dir) != true) ? GPIO_PIN_RESET : GPIO_PIN_SET)
 
 /* 电机PWM控制宏（底层硬件接口） */
 #define MOTOR_GET_ALM(motor)       SensorDetect_IsMotorAlarm(motor)  // 使用sensor_detect库

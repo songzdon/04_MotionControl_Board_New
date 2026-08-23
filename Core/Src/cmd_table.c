@@ -31,9 +31,68 @@ static void cmd_rel(int argc, char **argv)
 
 static void cmd_home(int argc, char **argv)
 {
-    // 归中电机固定 M1(axis0)，不再做轴选择
-    Alg_HomeSearch(3000, 300, 2000, 2000, true);
-    printf("M1 homing started\r\n");
+    Alg_M1DebugHome();
+}
+
+static bool cmd_parse_m1_param(int argc, char **argv, uint16_t *speed, uint16_t *accel)
+{
+    unsigned long speed_value;
+    unsigned long accel_value;
+    if (argc < 3) return false;
+    speed_value = strtoul(argv[1], NULL, 10);
+    accel_value = strtoul(argv[2], NULL, 10);
+    if (speed_value < 100 || speed_value > 5000 || accel_value < 100 || accel_value > 5000) {
+        printf("M1 parameter range: speed 100~5000, accel 100~5000\r\n");
+        return false;
+    }
+    *speed = (uint16_t)speed_value;
+    *accel = (uint16_t)accel_value;
+    return true;
+}
+
+static void cmd_m1_home(int argc, char **argv)
+{
+    Alg_M1DebugHome();
+}
+
+static void cmd_m1_calibrate_end(int argc, char **argv)
+{
+    Alg_M1DebugCalibrateEnd();
+}
+
+static void cmd_m1_to_end(int argc, char **argv)
+{
+    Alg_M1DebugMoveToEnd();
+}
+
+static void cmd_m1_save_pos(int argc, char **argv)
+{
+    Alg_M1DebugSavePosition();
+}
+
+static void cmd_m1_home_param(int argc, char **argv)
+{
+    uint16_t speed;
+    uint16_t accel;
+    if (cmd_parse_m1_param(argc, argv, &speed, &accel)) {
+        Alg_M1DebugSetHomeParam(speed, accel);
+        printf("M1 home parameters saved: speed=%u accel=%u\r\n", speed, accel);
+    }
+}
+
+static void cmd_m1_end_param(int argc, char **argv)
+{
+    uint16_t speed;
+    uint16_t accel;
+    if (cmd_parse_m1_param(argc, argv, &speed, &accel)) {
+        Alg_M1DebugSetEndParam(speed, accel);
+        printf("M1 end parameters saved: speed=%u accel=%u\r\n", speed, accel);
+    }
+}
+
+static void cmd_m1_params(int argc, char **argv)
+{
+    Alg_M1DebugPrintParams();
 }
 
 // -------- 单电机测试命令 --------
@@ -103,8 +162,7 @@ static void cmd_close(int argc, char **argv)
 
 static void cmd_fsm_home(int argc, char **argv)
 {
-    DroneDoorFSM_HandleCommand("start_home");
-    printf("FSM home sequence started\r\n");
+    Alg_M1DebugHome();
 }
 
 static void cmd_center(int argc, char **argv)
@@ -227,6 +285,13 @@ const CmdEntry_t g_cmd_table[] = {
     { "move",       PERM_IDLE_OR_DEBUG, 2, cmd_move      },
     { "rel",        PERM_IDLE_OR_DEBUG, 2, cmd_rel       },
     { "home",       PERM_IDLE_OR_DEBUG, 0, cmd_home      },
+    { "m1_home",    PERM_IDLE_OR_DEBUG, 0, cmd_m1_home   },
+    { "m1_calibrate_end", PERM_IDLE_OR_DEBUG, 0, cmd_m1_calibrate_end },
+    { "m1_to_end",  PERM_IDLE_OR_DEBUG, 0, cmd_m1_to_end },
+    { "m1_save_pos",PERM_IDLE_OR_DEBUG, 0, cmd_m1_save_pos },
+    { "m1_home_param", PERM_IDLE_OR_DEBUG, 2, cmd_m1_home_param },
+    { "m1_end_param", PERM_IDLE_OR_DEBUG, 2, cmd_m1_end_param },
+    { "m1_params", PERM_ALWAYS, 0, cmd_m1_params },
     { "door_home",  PERM_IDLE_OR_DEBUG, 1, cmd_door_home },
     { "motor",      PERM_IDLE_OR_DEBUG, 4, cmd_motor     },
     { "stop",       PERM_ALWAYS,        0, cmd_stop      },
@@ -234,7 +299,7 @@ const CmdEntry_t g_cmd_table[] = {
     // 舱门命令（FSM 状态）
     { "open",       PERM_IDLE_OR_DEBUG, 0, cmd_open      },
     { "close",      PERM_FSM_ONLY,      0, cmd_close     },
-    { "fsm_home",   PERM_FSM_ONLY,      0, cmd_fsm_home  },
+    { "fsm_home",   PERM_IDLE_OR_DEBUG, 0, cmd_fsm_home  },
     { "center",     PERM_IDLE_OR_DEBUG, 1, cmd_center    },
 
     // 状态/调试命令
