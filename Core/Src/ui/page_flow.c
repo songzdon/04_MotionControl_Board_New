@@ -1,0 +1,273 @@
+#include "ui/page_flow.h"
+#include "ui/theme.h"
+#include "ui/ui_common.h"
+#include "ui/app.h"
+#include "drone_door_fsm.h"
+#include "system_control.h"
+#include <stdio.h>
+#include <stdlib.h>
+
+/* ==================== 页面私有数据 ==================== */
+#define FLOW_MAX_STEPS  5
+
+/* 步骤状态 */
+typedef enum {
+    STEP_PENDING = 0,   /* 未完成（灰） */
+    STEP_DONE,          /* 已完成（绿） */
+    STEP_RUN,           /* 执行中（黄） */
+    STEP_WAIT           /* 等待进入下一步（蓝，可按键） */
+} StepState_t;
+
+typedef struct {
+    uint8_t flow_sel;            /* 0=LANDING, 1=TAKEOFF */
+    lv_obj_t *title[2];          /* 两流程标题 */
+    lv_obj_t *led[2][FLOW_MAX_STEPS];
+    lv_obj_t *lbl[2][FLOW_MAX_STEPS];
+    lv_obj_t *hint_next;         /* 提示当前可执行动作 */
+} FlowPriv_t;
+
+static FlowPriv_t* priv_of(PageBase_t *self) { return (FlowPriv_t*)self->priv; }
+
+/* 步骤名称 */
+static const char* const g_landing_names[FLOW_MAX_STEPS] = {
+    "Open Door", "Wait Cmd", "Centering", "Wait Ack", "Close Door"
+};
+static const char* const g_takeoff_names[FLOW_MAX_STEPS] = {
+    "Open Door", "Wait Ack", "Close Door", "", ""
+};
+
+static lv_color_t step_color(StepState_t s)
+{
+    switch (s) {
+        case STEP_DONE:  return COLOR_GREEN;
+        case STEP_RUN:   return COLOR_YELLOW;
+        case STEP_WAIT:  return COLOR_BLUE;
+        default:         return COLOR_DIM;
+    }
+}
+
+/* ==================== 步骤状态映射 ==================== */
+/* 根据 FSM 状态计算 LANDING / TAKEOFF 各步骤状态 */
+static void flow_apply(FlowPriv_t *p)
+{
+    SystemState_t st = DroneDoorFSM_GetCurrentState();
+    StepState_t l[FLOW_MAX_STEPS] = { STEP_PENDING };
+    StepState_t t[FLOW_MAX_STEPS] = { STEP_PENDING };
+    const char *hint = "";
+
+    switch (st) {
+        case SYS_STATE_DOOR_OPENING:
+            l[0] = STEP_RUN; t[0] = STEP_RUN;
+            hint = "Opening doors...";
+            break;
+        case SYS_STATE_DOOR_OPEN_WAIT:
+            /* 需按当前选中的流程区分等待目标 */
+            l[0] = STEP_DONE; t[0] = STEP_DONE;
+            if (p->flow_sel == 0) { l[1] = STEP_WAIT; hint = "Press KEY2: send home cmd"; }
+            else                  { t[1] = STEP_WAIT; hint = "Press KEY2: send takeoff ack"; }
+            break;
+        case SYS_STATE_HOME_CENTERING:
+            l[0] = STEP_DONE; l[1] = STEP_DONE; l[2] = STEP_RUN;
+            hint = "Centering...";
+            break;
+        case SYS_STATE_HOME_ACK_WAIT:
+            l[0] = STEP_DONE; l[1] = STEP_DONE; l[2] = STEP_DONE; l[3] = STEP_WAIT;
+            hint = "Press KEY2: send home ack";
+            break;
+        case SYS_STATE_HOME_FAILED_WAIT:
+            l[0] = STEP_DONE; l[1] = STEP_DONE; l[2] = STEP_WAIT;
+            hint = "Home failed, KEY2 retry / use close";
+            break;
+        case SYS_STATE_DOOR_CLOSING:
+            l[0] = STEP_DONE; l[1] = STEP_DONE; l[2] = STEP_DONE; l[3] = STEP_DONE; l[4] = STEP_RUN;
+            t[0] = STEP_DONE; t[1] = STEP_DONE; t[2] = STEP_RUN;
+            hint = "Closing doors...";
+            break;
+        default:
+            break;
+    }
+
+    /* 应用颜色 */
+    for (int flow = 0; flow < 2; flow++) {
+        for (int i = 0; i < FLOW_MAX_STEPS; i++) {
+            StepState_t s = (flow == 0) ? l[i] : t[i];
+            if (p->led[flow][i]) UI_SetLed(p->led[flow][i], step_color(s), 255);
+            if (p->lbl[flow][i]) {
+                lv_obj_set_style_text_color(p->lbl[flow][i], step_color(s), 0);
+            }
+        }
+        /* 标题高亮当前选中流程 */
+        if (p->title[flow]) {
+            lv_obj_set_style_text_color(p->title[flow],
+                (flow == p->flow_sel) ? COLOR_DARK : COLOR_DIM, 0);
+        }
+    }
+
+    if (p->hint_next) lv_label_set_text(p->hint_next, hint);
+}
+
+/* ==================== 输入处理 ==================== */
+/* KEY1=流程选择, KEY2=进入下一步/确认, KEY4=刷新显示 */
+static bool page_input(PageBase_t *self, const InputEvent_t *evt)
+{
+    FlowPriv_t *p = priv_of(self);
+    SystemState_t st = DroneDoorFSM_GetCurrentState();
+
+    if (evt->key_id == 1) {
+        /* 流程选择（仅空闲/非运动中允许） */
+        if (st == SYS_STATE_IDLE) {
+            p->flow_sel = !p->flow_sel;
+            printf("Flow select: %s\r\n", p->flow_sel ? "TAKEOFF" : "LANDING");
+            flow_apply(p);
+            return true;
+        }
+        printf("Cannot switch flow while running\r\n");
+        return true;
+    }
+
+    if (evt->key_id == 2) {
+        /* 进入下一步/确认：复用命令表分发（状态位图权限自动校验） */
+        if (st == SYS_STATE_IDLE) {
+            ProcessSystemCommand(p->flow_sel ? "open takeoff" : "open landing");
+        } else if (st == SYS_STATE_DOOR_OPEN_WAIT) {
+            if (p->flow_sel == 0) ProcessSystemCommand("home");
+            else                  ProcessSystemCommand("takeoff_ack");
+        } else if (st == SYS_STATE_HOME_ACK_WAIT) {
+            ProcessSystemCommand("home_ack");
+        } else if (st == SYS_STATE_HOME_FAILED_WAIT) {
+            ProcessSystemCommand("home");
+        } else {
+            printf("No next step in current state\r\n");
+        }
+        return true;
+    }
+
+    if (evt->key_id == 4) {
+        /* 手动刷新显示 */
+        App_RequestRefresh();
+        return true;
+    }
+
+    return false;
+}
+
+/* ==================== 页面生命周期 ==================== */
+static void page_create(PageBase_t *self)
+{
+    FlowPriv_t *p = (FlowPriv_t*)calloc(1, sizeof(FlowPriv_t));
+    self->priv = p;
+    p->flow_sel = 0;
+
+    lv_obj_t *page = lv_obj_create(lv_scr_act());
+    UI_APPLY_PAGE_BG(page);
+    self->root = page;
+
+    /* 标题栏 */
+    lv_obj_t *header = lv_obj_create(page);
+    lv_obj_set_size(header, UI_SCREEN_W, UI_HEADER_H);
+    lv_obj_align(header, LV_ALIGN_TOP_MID, 0, 0);
+    lv_obj_set_style_bg_color(header, COLOR_DARK, 0);
+    lv_obj_set_style_border_width(header, 0, 0);
+    lv_obj_set_style_pad_all(header, 0, 0);
+    lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(header, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_left(header, 12, 0);
+    lv_obj_t *title = lv_label_create(header);
+    lv_label_set_text(title, "Flight Flow");
+    lv_obj_set_style_text_color(title, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_text_font(title, UI_FONT_TITLE, 0);
+
+    /* 两个流程面板 */
+    const char *flow_titles[2] = { "LANDING", "TAKEOFF" };
+    for (int f = 0; f < 2; f++) {
+        lv_obj_t *panel = lv_obj_create(page);
+        lv_obj_set_size(panel, 220, 236);
+        lv_obj_align(panel, f == 0 ? LV_ALIGN_TOP_LEFT : LV_ALIGN_TOP_RIGHT, 10, 42);
+        lv_obj_set_style_bg_color(panel, COLOR_WHITE, 0);
+        lv_obj_set_style_border_color(panel, lv_color_hex(0xCCCCCC), 0);
+        lv_obj_set_style_border_width(panel, 1, 0);
+        lv_obj_set_style_radius(panel, 4, 0);
+        lv_obj_set_style_pad_all(panel, 8, 0);
+        lv_obj_clear_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
+
+        p->title[f] = lv_label_create(panel);
+        lv_label_set_text(p->title[f], flow_titles[f]);
+        lv_obj_set_style_text_font(p->title[f], UI_FONT_TITLE, 0);
+        lv_obj_set_style_text_color(p->title[f], COLOR_DARK, 0);
+
+        for (int i = 0; i < FLOW_MAX_STEPS; i++) {
+            const char *name = (f == 0) ? g_landing_names[i] : g_takeoff_names[i];
+            lv_obj_t *row = lv_obj_create(panel);
+            lv_obj_set_size(row, 200, 32);
+            lv_obj_set_style_bg_opa(row, LV_OPA_0, 0);
+            lv_obj_set_style_border_width(row, 0, 0);
+            lv_obj_set_style_pad_all(row, 0, 0);
+            lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+            lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+            lv_obj_set_style_pad_left(row, 4, 0);
+
+            p->led[f][i] = UI_LedCreate(row, COLOR_DIM, 14);
+            p->lbl[f][i] = lv_label_create(row);
+            lv_label_set_text(p->lbl[f][i], name);
+            lv_obj_set_style_text_color(p->lbl[f][i], COLOR_DIM, 0);
+            lv_obj_set_style_text_font(p->lbl[f][i], UI_FONT_BODY, 0);
+            lv_obj_set_style_pad_left(p->lbl[f][i], 6, 0);
+        }
+    }
+
+    /* 提示当前可执行动作 */
+    p->hint_next = lv_label_create(page);
+    lv_label_set_text(p->hint_next, "");
+    lv_obj_align(p->hint_next, LV_ALIGN_BOTTOM_MID, 0, -42);
+    lv_obj_set_style_text_color(p->hint_next, COLOR_BLUE, 0);
+    lv_obj_set_style_text_font(p->hint_next, UI_FONT_TINY, 0);
+
+    /* 底部提示栏 */
+    lv_obj_t *hint = UI_HintBarCreate(page);
+    UI_HintLabelCreate(hint, "KEY0:Switch");
+    UI_HintLabelCreate(hint, "KEY1:Flow");
+    UI_HintLabelCreate(hint, "KEY2:Next");
+    UI_HintLabelCreate(hint, "KEY3:---");
+    UI_HintLabelCreate(hint, "KEY4:Refresh");
+
+    lv_obj_add_flag(page, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void page_show(PageBase_t *self)
+{
+    lv_obj_clear_flag(self->root, LV_OBJ_FLAG_HIDDEN);
+    flow_apply(priv_of(self));
+}
+
+static void page_hide(PageBase_t *self)
+{
+    lv_obj_add_flag(self->root, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void page_refresh(PageBase_t *self)
+{
+    flow_apply(priv_of(self));
+}
+
+/* ==================== 注册 ==================== */
+static PageOps_t s_ops = {
+    .create  = page_create,
+    .show    = page_show,
+    .hide    = page_hide,
+    .refresh = page_refresh,
+    .input   = page_input,
+    .timer   = NULL,
+};
+
+static PageBase_t s_page = {
+    .name = "flow",
+    .root = NULL,
+    .active = false,
+    .ops = &s_ops,
+    .priv = NULL,
+};
+
+void PageFlow_Register(void)
+{
+    App_RegisterPage(APP_PAGE_FLOW, &s_page);
+}

@@ -12,12 +12,12 @@
 #include <string.h>
 #include <stdlib.h>
 #include "usart.h"
-#include "ui.h"
+#include "ui/app.h"
+#include "ui/input.h"
 #include "param_storage.h"
 #include "tftlcd.h"
 #include "lvgl.h"
 #include "lv_port_disp.h"
-#include "ui.h"
 // ========== 打印当前提示符 ==========
 static void PrintCurrentPrompt(void)
 {
@@ -182,9 +182,9 @@ void KEY_EventHandler(uint8_t key_id, KeyEvent_t event)
     }
 #else
     if (event == KEY_EVENT_PRESS) {
-        ui_key_event(key_id, true);
+        Input_OnKeyEvent(key_id, KEY_EVENT_PRESS);
     } else if (event == KEY_EVENT_RELEASE) {
-        ui_key_event(key_id, false);
+        Input_OnKeyEvent(key_id, KEY_EVENT_RELEASE);
     }
 #endif
 }
@@ -252,35 +252,18 @@ void InitializeModularSystem(void)
     lv_init();
     lv_port_disp_init();
     printf("LVGL ready\r\n");
-    ui_init();
-    ui_switch_page(PAGE_MAIN);
-    System_LoadUIParams();          // 从FSM/EEPROM加载保存的参数到UI
-    ui_update_data();               // 刷新UI显示
+    App_Init();                     // 构建全部页面并显示首页
+    App_LoadParams();               // 从FSM/EEPROM加载保存的参数到参数模型
+    App_RequestRefresh();           // 首屏刷新
     printf("ui initialized\r\n");
 }
 
 /**
- * @brief 从FSM读取运动参数并同步到UI上下文（开机加载EEPROM后调用）
+ * @brief 从FSM读取运动参数并同步到UI（兼容旧接口，内部委托 App_LoadParams）
  */
 void System_LoadUIParams(void)
 {
-    uint16_t dist, open_spd, close_spd, accel, open_pos, push_spd, home_spd;
-    uint16_t m1max, m2max, m3max;
-    DroneDoorFSM_GetMotionParams(&dist, &open_spd, &close_spd, &accel, &open_pos, &push_spd, &home_spd);
-    DroneDoorFSM_GetAxisMaxSpeeds(&m1max, &m2max, &m3max);
-    ui_ctx.params.center_distance = dist;
-    ui_ctx.params.door_speed = open_spd;
-    ui_ctx.params.door_close_speed = close_spd;
-    ui_ctx.params.acceleration = accel;
-    ui_ctx.params.door_open_pos = open_pos;
-    ui_ctx.params.center_push_speed = push_spd;
-    ui_ctx.params.home_search_speed = home_spd;
-    ui_ctx.params.center_direction = DroneDoorFSM_GetCenterDirection();
-    ui_ctx.params.motor1_max_speed = m1max;
-    ui_ctx.params.motor2_max_speed = m2max;
-    ui_ctx.params.motor3_max_speed = m3max;
-    printf("UI params loaded from FSM: dist=%d, open=%d, close=%d, accel=%d, openpos=%d, push=%d, home=%d, m1max=%d, m2max=%d, m3max=%d\r\n",
-           dist, open_spd, close_spd, accel, open_pos, push_spd, home_spd, m1max, m2max, m3max);
+    App_LoadParams();
 }
 
 // ========== 其他系统函数 ==========

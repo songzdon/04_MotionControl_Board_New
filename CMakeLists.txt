@@ -65,9 +65,15 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/tftlcd.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/sram.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/lv_port_disp.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui_events.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui_update.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/app.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/input.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/ui_common.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/page_main.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/page_param.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/page_fault.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/page_gpio_in.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/page_gpio_out.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/page_flow.c
     ${LVGL_SOURCES}
 )
 

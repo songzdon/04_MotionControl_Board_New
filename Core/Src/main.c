@@ -39,7 +39,7 @@
 #include "sram.h"
 #include "lvgl.h"
 #include "lv_port_disp.h"
-#include "ui.h"
+#include "ui/app.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
@@ -89,7 +89,6 @@ extern volatile uint16_t txTail;
 
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
-static bool Main_IsMotionActive(void);
 /* USER CODE BEGIN PFP */
 
 /* USER CODE END PFP */
@@ -169,20 +168,10 @@ int main(void)
     CAN_ProcessIncomingMessages(); // CAN消息处理
     DroneDoorFSM_Process();     // 状态机主循环
     HandleSystemFaults();       // 故障周期检测
-    // LCD_Color_Fill 是阻塞式逐像素写屏。运动期间禁止刷新 LCD，确保主循环
-    // 持续执行传感器、急停和电机控制；运动结束后再补一次完整 UI 刷新。
-    if (!Main_IsMotionActive())
-    {
-      if(current_time - last_ui_update > 20)
-      {
-        last_ui_update = current_time;
-        lv_timer_handler();
-      }
-
-      if (current_time - last_update > 200) {
-          last_update = current_time;
-          ui_update_data();
-      }
+    // UI 刷新：变化触发 + KEY4 手动，整页重绘（不做局部刷新，避免花屏/撕裂）
+    if (current_time - last_update > 100) {
+        last_update = current_time;
+        App_Refresh();
     }
 #endif
     if (current_time - last_iwdg_feed_time > 500) {
@@ -243,19 +232,6 @@ void SystemClock_Config(void)
 }
 
 /* USER CODE BEGIN 4 */
-
-static bool Main_IsMotionActive(void)
-{
-  for (uint8_t axis = 0; axis < 3; axis++)
-  {
-    AxisAlg_t *status = Alg_GetAxisStatus(axis);
-    if (status && status->state != ALG_STATE_IDLE && status->state != ALG_STATE_ERROR)
-    {
-      return true;
-    }
-  }
-  return false;
-}
 
 /* USER CODE END 4 */
 
