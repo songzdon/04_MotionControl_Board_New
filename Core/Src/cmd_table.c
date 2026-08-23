@@ -328,7 +328,7 @@ static void cmd_rel(int argc, char **argv)
 /* ===================== 命令表 ===================== */
 const CmdEntry_t g_cmd_table[] = {
     /* ---- 业务命令（→ 状态机事件） ---- */
-    { CMD_OPEN_LANDING, "open",      CMD_STATE_IDLE,   1, cmd_open      },
+    { CMD_OPEN,         "open",      CMD_STATE_IDLE,   1, cmd_open      },
     { CMD_CLOSE,        "close",     CMD_STATE_DOOR_OPENING | CMD_STATE_DOOR_OPEN_WAIT |
                                      CMD_STATE_HOME_CENTERING | CMD_STATE_HOME_ACK_WAIT |
                                      CMD_STATE_HOME_FAILED_WAIT,

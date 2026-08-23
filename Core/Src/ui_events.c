@@ -70,9 +70,9 @@ void ui_key_event(uint8_t key_id, bool pressed)
     switch (ui_ctx.current_page) {
         case PAGE_MAIN:
             switch (key_id) {
-                case 1: ProcessSystemCommand("open"); break;
+                case 1: ProcessSystemCommand("open landing"); break;   // 默认降落流程开舱
                 case 2: ProcessSystemCommand("close"); break;
-                case 3: ProcessSystemCommand("fsm_home"); break;   // 固定回零 M1
+                case 3: ProcessSystemCommand("calib_home 1"); break;   // 固定回零 M1
                 case 4: ProcessSystemCommand("stop"); break;
                 default: break;
             }

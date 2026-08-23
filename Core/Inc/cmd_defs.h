@@ -49,8 +49,7 @@ typedef enum {
     CMD_NONE = 0,
 
     /* ---- 业务命令（转事件进状态机） ---- */
-    CMD_OPEN_LANDING,             /* open landing */
-    CMD_OPEN_TAKEOFF,             /* open takeoff */
+    CMD_OPEN,                     /* open <landing|takeoff> */
     CMD_CLOSE,                    /* close */
     CMD_CENTER,                   /* center <mm> */
     CMD_STOP,                     /* stop */

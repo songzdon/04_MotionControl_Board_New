@@ -10,6 +10,7 @@
 /* Includes ------------------------------------------------------------------*/
 #include "cmd_defs.h"
 #include "drone_door_fsm.h"
+#include "motion_alg.h"
 #include <stdio.h>
 
 /* USER CODE BEGIN 0 */
@@ -31,19 +32,20 @@ bool Cmd_IsPermitted(const CmdEntry_t* entry)
     return (entry->allowed_states & (1U << (uint16_t)state)) != 0;
 }
 
-/* 业务命令需在位置基准建立（上电回零完成）后才能执行 */
+/* 业务命令需在位置基准建立（三轴回零完成）后才能执行 */
 static bool Cmd_RequiresHomed(uint16_t code)
 {
-    return (code == CMD_OPEN_LANDING || code == CMD_OPEN_TAKEOFF ||
-            code == CMD_CLOSE || code == CMD_CENTER);
+    return (code == CMD_OPEN || code == CMD_CLOSE || code == CMD_CENTER);
 }
 
-/* 业务命令前置检查：未回零则拒绝 */
+/* 业务命令前置检查：动态判断三轴原点基准是否建立（HOMING 完成或手动 calib_home 均可） */
 static bool Cmd_CheckHomed(const CmdEntry_t* entry)
 {
     if (!Cmd_RequiresHomed(entry->cmd_code)) return true;
-    if (FSM_GetContext()->homed) return true;
-    printf("Command '%s' rejected: power-on homing required first (HOMING state)\r\n",
+    if (Alg_CalibIsOriginValid(1) && Alg_CalibIsOriginValid(2) && Alg_CalibIsOriginValid(3)) {
+        return true;
+    }
+    printf("Command '%s' rejected: home all axes first (calib_home 1/2/3 or power-on HOMING)\r\n",
            entry->name);
     return false;
 }
