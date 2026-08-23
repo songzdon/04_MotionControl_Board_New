@@ -31,6 +31,23 @@ bool Cmd_IsPermitted(const CmdEntry_t* entry)
     return (entry->allowed_states & (1U << (uint16_t)state)) != 0;
 }
 
+/* 业务命令需在位置基准建立（上电回零完成）后才能执行 */
+static bool Cmd_RequiresHomed(uint16_t code)
+{
+    return (code == CMD_OPEN_LANDING || code == CMD_OPEN_TAKEOFF ||
+            code == CMD_CLOSE || code == CMD_CENTER);
+}
+
+/* 业务命令前置检查：未回零则拒绝 */
+static bool Cmd_CheckHomed(const CmdEntry_t* entry)
+{
+    if (!Cmd_RequiresHomed(entry->cmd_code)) return true;
+    if (FSM_GetContext()->homed) return true;
+    printf("Command '%s' rejected: power-on homing required first (HOMING state)\r\n",
+           entry->name);
+    return false;
+}
+
 /* ====================== 字符串命令分发（串口入口） ====================== */
 void Cmd_Execute(int argc, char **argv)
 {
@@ -53,6 +70,9 @@ void Cmd_Execute(int argc, char **argv)
         return;
     }
 
+    /* 业务命令需先完成上电回零 */
+    if (!Cmd_CheckHomed(entry)) return;
+
     entry->handler(argc, argv);
 }
 
@@ -64,6 +84,9 @@ bool Cmd_ExecuteByCode(uint16_t code, int argc, char **argv)
 
     if (argc - 1 < entry->min_args) return false;
     if (!Cmd_IsPermitted(entry)) return false;
+
+    /* 业务命令需先完成上电回零 */
+    if (!Cmd_CheckHomed(entry)) return false;
 
     entry->handler(argc, argv);
     return true;

@@ -38,6 +38,7 @@ extern "C" {
  */
 typedef enum {
     SYS_STATE_IDLE = 0,            /* 空闲待机 */
+    SYS_STATE_HOMING,              /* 上电强制回零（建立位置基准） */
     SYS_STATE_DOOR_OPENING,        /* 开舱动作（双门同步运动） */
     SYS_STATE_DOOR_OPEN_WAIT,      /* 舱已开，等待上位机（landing等home指令 / takeoff等起飞ack） */
     SYS_STATE_HOME_CENTERING,      /* 归中动作（M1往返） */
@@ -116,6 +117,7 @@ typedef struct {
     SystemState_t previous_state;
     uint32_t      state_enter_time;   /* 进入当前状态时刻 ms */
     uint32_t      state_timeout;      /* 当前状态超时阈值 ms（0=不限时） */
+    bool          homed;              /* 位置基准是否已建立（上电回零完成后置位，RAM 断电丢失） */
 
     /* ---- 业务流程 ---- */
     FlowType_t    flow_type;          /* 当前起降流程 */

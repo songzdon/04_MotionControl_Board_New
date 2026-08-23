@@ -17,6 +17,30 @@ extern "C" {
 
 #define SYS_DEBUG_ENABLE  0
 
+/* ====================== 复位原因位定义 ====================== */
+#define RST_REASON_NONE      0x00U
+#define RST_REASON_IWDG      0x01U   /* 独立看门狗复位（程序跑飞） */
+#define RST_REASON_WWDG      0x02U   /* 窗口看门狗复位 */
+#define RST_REASON_POR       0x04U   /* 上电/掉电复位（正常断电上电） */
+#define RST_REASON_PIN       0x08U   /* NRST 引脚复位 */
+#define RST_REASON_SOFT      0x10U   /* 软件复位 */
+
+/* 异常复位（非正常断电上电） */
+#define RST_REASON_ABNORMAL  (RST_REASON_IWDG | RST_REASON_WWDG | RST_REASON_SOFT)
+
+/**
+ * @brief  读取并清除复位原因（应在系统初始化最早阶段调用一次）
+ * @retval 复位原因位掩码，见 RST_REASON_* 定义
+ */
+uint32_t System_GetResetReason(void);
+
+/**
+ * @brief  上电安全恢复调度（DroneDoorFSM_Init 之后调用一次）
+ * @note   - 异常复位（看门狗/软件）→ 进 FAULT，记录看门狗故障码
+ *         - 正常上电 → 进 HOMING，强制三轴回零建立位置基准（开环步进断电丢位置）
+ */
+void System_StartupRecovery(void);
+
 /* 调试打印开关宏，全局统一控制串口输出 */
 #define SYS_LOG_ENABLE        1
 #if SYS_LOG_ENABLE

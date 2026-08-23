@@ -102,6 +102,8 @@ static void act_clear_fault(FsmEventParam_t p)
     s_fsm.fault_code = FSM_FAULT_NONE;
     s_fsm.fault_cleared = true;
     s_fsm.emergency_stop_active = false;
+    /* 已回零则回 IDLE；未回零（如上电回零失败）则先强制回零 */
+    FSM_ChangeStateInternal(s_fsm.homed ? SYS_STATE_IDLE : SYS_STATE_HOMING);
 }
 static void act_estop_release(FsmEventParam_t p)
 {
@@ -116,6 +118,7 @@ static void act_timeout_fault(FsmEventParam_t p)  { (void)p; act_enter_fault(FSM
 /* ===================== 状态处理器表 ===================== */
 static const FsmStateHandler_t s_handlers[SYS_STATE_COUNT] = {
     { FSM_Idle_Enter,           FSM_Idle_Exit,           FSM_Idle_Process           },
+    { FSM_Homing_Enter,         FSM_Homing_Exit,         FSM_Homing_Process         },
     { FSM_DoorOpening_Enter,    FSM_DoorOpening_Exit,    FSM_DoorOpening_Process    },
     { FSM_DoorOpenWait_Enter,   FSM_DoorOpenWait_Exit,   FSM_DoorOpenWait_Process   },
     { FSM_HomeCentering_Enter,  FSM_HomeCentering_Exit,  FSM_HomeCentering_Process  },
@@ -131,6 +134,12 @@ static const FsmTransition_t s_tbl_idle[] = {
     { EVT_OPEN_LANDING, SYS_STATE_DOOR_OPENING, act_open_landing },
     { EVT_OPEN_TAKEOFF, SYS_STATE_DOOR_OPENING, act_open_takeoff },
     { EVT_ENTER_DEBUG,  SYS_STATE_DEBUG,        NULL             },
+};
+/* 上电强制回零：三轴回零完成(Process 内完成标志) → IDLE */
+static const FsmTransition_t s_tbl_homing[] = {
+    { EVT_MOTION_COMPLETE, SYS_STATE_IDLE, NULL             },
+    { EVT_STOP,            SYS_STATE_IDLE, act_stop         },
+    { EVT_TIMEOUT,         SYS_STATE_FAULT, act_timeout_fault },
 };
 static const FsmTransition_t s_tbl_opening[] = {
     { EVT_CLOSE,           SYS_STATE_DOOR_CLOSING, act_stop        },
@@ -166,8 +175,8 @@ static const FsmTransition_t s_tbl_closing[] = {
     { EVT_TIMEOUT,         SYS_STATE_FAULT,        act_timeout_fault },
 };
 static const FsmTransition_t s_tbl_fault[] = {
-    { EVT_CLEAR_FAULT,   SYS_STATE_IDLE, act_clear_fault  },
-    { EVT_ESTOP_RELEASE, SYS_STATE_IDLE, act_estop_release },
+    { EVT_CLEAR_FAULT,   SYS_STATE_COUNT, act_clear_fault  },   /* 动作内按回零状态决定目标 */
+    { EVT_ESTOP_RELEASE, SYS_STATE_COUNT, act_estop_release },
 };
 static const FsmTransition_t s_tbl_debug[] = {
     { EVT_EXIT_DEBUG, SYS_STATE_IDLE, act_stop },
@@ -181,6 +190,7 @@ typedef struct {
 
 static const FsmTransitionSet_t s_transition_sets[SYS_STATE_COUNT] = {
     { s_tbl_idle,        sizeof(s_tbl_idle)/sizeof(s_tbl_idle[0])        },
+    { s_tbl_homing,      sizeof(s_tbl_homing)/sizeof(s_tbl_homing[0])    },
     { s_tbl_opening,     sizeof(s_tbl_opening)/sizeof(s_tbl_opening[0])  },
     { s_tbl_open_wait,   sizeof(s_tbl_open_wait)/sizeof(s_tbl_open_wait[0]) },
     { s_tbl_centering,   sizeof(s_tbl_centering)/sizeof(s_tbl_centering[0]) },
@@ -206,7 +216,7 @@ SystemState_t FSM_GetState(void)
 const char* FSM_StateToString(SystemState_t state)
 {
     static const char* names[SYS_STATE_COUNT] = {
-        "IDLE", "DOOR_OPENING", "DOOR_OPEN_WAIT", "HOME_CENTERING",
+        "IDLE", "HOMING", "DOOR_OPENING", "DOOR_OPEN_WAIT", "HOME_CENTERING",
         "HOME_ACK_WAIT", "HOME_FAILED_WAIT", "DOOR_CLOSING", "FAULT", "DEBUG"
     };
     if (state < SYS_STATE_COUNT) return names[state];

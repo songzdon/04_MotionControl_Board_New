@@ -191,6 +191,13 @@ void Alg_CalibPrintParams(uint8_t hw_axis);
 bool Alg_CalibIsBusy(void);
 
 /**
+ * @brief  查询指定轴原点标定是否有效（用于上电回零判定）
+ * @param  hw_axis 硬件轴号 1-3
+ * @retval true: 原点基准已建立
+ */
+bool Alg_CalibIsOriginValid(uint8_t hw_axis);
+
+/**
  * @brief  门电机(M2/M3)同步运动（只作用于门轴 axis1/2，归中轴 axis0 永不参与）
  * @param  targets: 三轴目标位置数组 [axis0(忽略), axis1, axis2]
  * @param  speed: 运动速度 PPS

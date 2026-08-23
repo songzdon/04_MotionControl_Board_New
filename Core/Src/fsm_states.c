@@ -54,6 +54,50 @@ static void FSM_CompleteDoorMotion(uint8_t close_not_open);
 
 /* USER CODE END PFP */
 
+/* ===================== HOMING（上电强制回零） ===================== */
+/* 当前回零到哪个轴（硬件轴号 1-3），三轴依次回零 */
+static uint8_t s_homing_axis = 1;
+
+void FSM_Homing_Enter(void)
+{
+    FSM_Context_t* c = FSM_GetContext();
+    c->state_timeout = 0;   /* 由各轴标定内部超时保证，不设总超时 */
+    LOG_FSM("State: %s -> HOMING (power-on home, establish baseline)",
+            FSM_StateToString(c->previous_state));
+    s_homing_axis = 1;
+    Alg_CalibHome(1);
+}
+void FSM_Homing_Exit(void)
+{
+    LOG_FSM_DBG("HOMING exit");
+}
+void FSM_Homing_Process(void)
+{
+    FSM_Context_t* c = FSM_GetContext();
+
+    /* 当前轴回零流程进行中，等待 */
+    if (Alg_CalibIsBusy()) return;
+
+    /* 当前轴回零结束：校验原点基准是否建立 */
+    if (!Alg_CalibIsOriginValid(s_homing_axis)) {
+        LOG_FSM("HOMING: axis %d home FAILED", s_homing_axis);
+        FSM_ChangeState(SYS_STATE_FAULT);
+        return;
+    }
+
+    /* 依次回零下一轴 */
+    if (s_homing_axis < 3) {
+        s_homing_axis++;
+        Alg_CalibHome(s_homing_axis);
+        return;
+    }
+
+    /* 三轴全部回零完成，位置基准建立 */
+    c->homed = true;
+    LOG_FSM("HOMING: all axes homed, baseline established");
+    FSM_DispatchEvent(EVT_MOTION_COMPLETE, (FsmEventParam_t){0});
+}
+
 /* ===================== IDLE ===================== */
 void FSM_Idle_Enter(void)
 {

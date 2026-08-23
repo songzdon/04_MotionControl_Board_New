@@ -11,6 +11,7 @@ static lv_color_t get_state_color(SystemState_t state)
 {
     switch (state) {
         case SYS_STATE_IDLE:      return COLOR_GREEN;
+        case SYS_STATE_HOMING:
         case SYS_STATE_DOOR_OPENING:
         case SYS_STATE_DOOR_OPEN_WAIT:
         case SYS_STATE_HOME_CENTERING:

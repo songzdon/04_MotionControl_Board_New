@@ -1020,6 +1020,12 @@ bool Alg_CalibIsBusy(void)
     return g_calib_active != 0;
 }
 
+bool Alg_CalibIsOriginValid(uint8_t hw_axis)
+{
+    if (hw_axis < 1 || hw_axis > 3) return false;
+    return (g_calib[hw_axis - 1].calib_flags & CALIB_FLAG_ORIGIN_VALID) != 0;
+}
+
 /**
  * @brief  三轴同步运动
  * @param  targets: 三轴目标位置数组 [axis0, axis1, axis2]

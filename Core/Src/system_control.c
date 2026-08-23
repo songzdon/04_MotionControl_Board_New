@@ -24,6 +24,7 @@ static void PrintCurrentPrompt(void)
     SystemState_t state = DroneDoorFSM_GetCurrentState();
     switch (state) {
         case SYS_STATE_IDLE:        printf("IDLE> ");  break;
+        case SYS_STATE_HOMING:      printf("HOMING> "); break;
         case SYS_STATE_DEBUG:       printf("DEBUG> "); break;
         case SYS_STATE_FAULT:       printf("FAULT> "); break;
         case SYS_STATE_DOOR_OPENING:
@@ -188,6 +189,46 @@ void KEY_EventHandler(uint8_t key_id, KeyEvent_t event)
 #endif
 }
 
+// ========== 复位原因检测（上电恢复判定用） ==========
+uint32_t System_GetResetReason(void)
+{
+    uint32_t reason = RST_REASON_NONE;
+    if (__HAL_RCC_GET_FLAG(RCC_FLAG_IWDGRST)) reason |= RST_REASON_IWDG;
+    if (__HAL_RCC_GET_FLAG(RCC_FLAG_WWDGRST)) reason |= RST_REASON_WWDG;
+    if (__HAL_RCC_GET_FLAG(RCC_FLAG_PORRST))  reason |= RST_REASON_POR;
+    if (__HAL_RCC_GET_FLAG(RCC_FLAG_PINRST))  reason |= RST_REASON_PIN;
+    if (__HAL_RCC_GET_FLAG(RCC_FLAG_SFTRST))  reason |= RST_REASON_SOFT;
+    __HAL_RCC_CLEAR_RESET_FLAGS();
+    return reason;
+}
+
+/**
+ * @brief  上电安全恢复调度（在 DroneDoorFSM_Init 之后调用一次）
+ * @note   开环步进电机断电后绝对位置不可知，故任何上电都必须强制回零；
+ *         若检测到异常复位（看门狗/软件），先进入 FAULT 提示异常。
+ */
+void System_StartupRecovery(void)
+{
+    uint32_t reason = System_GetResetReason();
+    FSM_Context_t* c = FSM_GetContext();
+
+    if (reason & RST_REASON_ABNORMAL)
+    {
+        /* 异常复位：记录看门狗故障码，进 FAULT 等待人工清除 */
+        c->fault_code = FAULT_CODE_WATCHDOG_RESET;
+        c->fault_cleared = false;
+        c->fault_occur_tick = HAL_GetTick();
+        FSM_ChangeState(SYS_STATE_FAULT);
+        LOG_FSM("Abnormal reset detected (0x%02X), enter FAULT (watchdog reset)", reason);
+    }
+    else
+    {
+        /* 正常上电：强制三轴回零建立位置基准 */
+        FSM_ChangeState(SYS_STATE_HOMING);
+        LOG_FSM("Normal power-on, enter HOMING (home all axes)");
+    }
+}
+
 // ========== 系统初始化 ==========
 void InitializeModularSystem(void)
 {
@@ -199,6 +240,7 @@ void InitializeModularSystem(void)
     CAN_Comm_Init(CAN_ROLE_SLAVE);
     Alg_MotionInit();
     DroneDoorFSM_Init();            // FSM init 会自动从EEPROM加载运动参数
+    System_StartupRecovery();       // 上电安全恢复：异常复位进FAULT / 正常上电强制回零
     KEY_Init();
     LED_SetAll(0);
     LOG_SYS("All modules initialized");

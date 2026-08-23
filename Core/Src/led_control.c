@@ -191,7 +191,8 @@ void SafetyLight_Update(void)
         HAL_GPIO_WritePin(SAFETY_YELLOW_GPIO_Port, SAFETY_YELLOW_Pin, GPIO_PIN_SET);
         HAL_GPIO_WritePin(SAFETY_RED_GPIO_Port, SAFETY_RED_Pin, GPIO_PIN_RESET);
     }
-    else if (state == SYS_STATE_DOOR_OPENING || state == SYS_STATE_DOOR_OPEN_WAIT ||
+    else if (state == SYS_STATE_HOMING || state == SYS_STATE_DOOR_OPENING ||
+             state == SYS_STATE_DOOR_OPEN_WAIT ||
              state == SYS_STATE_HOME_CENTERING || state == SYS_STATE_HOME_ACK_WAIT ||
              state == SYS_STATE_HOME_FAILED_WAIT || state == SYS_STATE_DOOR_CLOSING ||
              state == SYS_STATE_DEBUG) {

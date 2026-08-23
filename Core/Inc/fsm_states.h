@@ -25,6 +25,11 @@ void FSM_Idle_Enter(void);
 void FSM_Idle_Exit(void);
 void FSM_Idle_Process(void);
 
+/* HOMING（上电强制回零） */
+void FSM_Homing_Enter(void);
+void FSM_Homing_Exit(void);
+void FSM_Homing_Process(void);
+
 /* DOOR_OPENING */
 void FSM_DoorOpening_Enter(void);
 void FSM_DoorOpening_Exit(void);
