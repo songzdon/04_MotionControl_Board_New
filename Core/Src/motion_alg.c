@@ -103,17 +103,24 @@ typedef struct {
 
 static DoorHomeCtx_t g_door_home = {0};
 
+/* ====================== 轴标定上下文（参数化，支持三轴） ====================== */
+#define CALIB_FLAG_ORIGIN_VALID  (1U << 0)
+#define CALIB_FLAG_END_VALID     (1U << 1)
+#define CALIB_FLAG_CURRENT_VALID (1U << 2)
+#define CALIB_TIMEOUT_MS         300000U
+#define CALIB_MIN_SPEED          1U
+
 typedef enum {
-    M1_DEBUG_IDLE = 0,
-    M1_DEBUG_HOME,
-    M1_DEBUG_RETURN_ORIGIN_FOR_END,
-    M1_DEBUG_SEARCH_END,
-    M1_DEBUG_RETURN_ORIGIN_FOR_MOVE,
-    M1_DEBUG_MOVE_END
-} M1DebugStage_t;
+    CALIB_IDLE = 0,
+    CALIB_HOME,
+    CALIB_RETURN_ORIGIN_FOR_END,
+    CALIB_SEARCH_END,
+    CALIB_RETURN_ORIGIN_FOR_MOVE,
+    CALIB_MOVE_END
+} CalibStage_t;
 
 typedef struct {
-    M1DebugStage_t stage;
+    CalibStage_t stage;
     uint32_t home_speed;
     uint32_t home_accel;
     uint32_t end_speed;
@@ -123,21 +130,17 @@ typedef struct {
     uint32_t current_pulse;
     uint32_t calib_flags;
     uint32_t timeout_tick;
-} M1DebugCtx_t;
+} CalibCtx_t;
 
-static M1DebugCtx_t g_m1_debug = {
-    .stage = M1_DEBUG_IDLE,
-    .home_speed = 3000,
-    .home_accel = 2000,
-    .end_speed = 3000,
-    .end_accel = 2000
+/* 每轴标定上下文（index = 算法轴号 0-2） */
+static CalibCtx_t g_calib[3] = {
+    { .stage = CALIB_IDLE, .home_speed = 3000, .home_accel = 2000, .end_speed = 3000, .end_accel = 2000 },
+    { .stage = CALIB_IDLE, .home_speed = 3000, .home_accel = 2000, .end_speed = 3000, .end_accel = 2000 },
+    { .stage = CALIB_IDLE, .home_speed = 3000, .home_accel = 2000, .end_speed = 3000, .end_accel = 2000 },
 };
 
-#define M1_DEBUG_FLAG_ORIGIN_VALID  (1U << 0)
-#define M1_DEBUG_FLAG_END_VALID     (1U << 1)
-#define M1_DEBUG_FLAG_CURRENT_VALID (1U << 2)
-#define M1_DEBUG_TIMEOUT_MS         300000U
-#define M1_DEBUG_MIN_SPEED          1U
+/* 当前标定活动轴（硬件轴号 1-3，0=无标定进行） */
+static uint8_t g_calib_active = 0;
 
 /* USER CODE END PV */
 
@@ -151,12 +154,20 @@ static bool Alg_AxisIsMoving(uint8_t axis);
 static void Alg_StopAxis(uint8_t axis);
 static void Alg_LimitProtect(void);
 static void Alg_ProcessDoorHome(void);
-static void Alg_ProcessM1Debug(void);
-static void Alg_M1DebugStartMove(bool direction, uint32_t speed, uint32_t accel);
-static void Alg_M1DebugStartPositionMove(int64_t target, uint32_t speed, uint32_t accel);
-static void Alg_M1DebugFinish(bool success);
-static void Alg_M1DebugProcessRamp(void);
-static void Alg_M1DebugCalculateRampTime(void);
+
+/* ---- 轴标定（参数化）内部函数 ---- */
+static void Alg_ProcessCalib(void);
+static void Calib_StartSearch(uint8_t hw, bool direction, uint32_t speed, uint32_t accel);
+static void Calib_StartPositionMove(uint8_t hw, int64_t target, uint32_t speed, uint32_t accel);
+static void Calib_CalculateRampTime(uint8_t hw);
+static void Calib_Finish(uint8_t hw, bool success);
+static void Calib_ProcessRamp(uint8_t hw);
+static void Calib_SaveParams(uint8_t hw);
+/* 标定传感器抽象：原点/末端传感器查询 */
+static bool Calib_OriginActive(uint8_t hw);
+static bool Calib_EndActive(uint8_t hw);
+/* 标定参数 ID 映射（field: 0=home_speed,1=home_accel,2=end_speed,3=end_accel,4=origin,5=end,6=current,7=flags） */
+static uint16_t Calib_ParamId(uint8_t hw, uint8_t field);
 
 /* USER CODE END PFP */
 
@@ -184,25 +195,28 @@ void Alg_MotionInit(void)
     }
 
     uint32_t value;
-    if (ParamStorage_Read(PARAM_ID_M1_HOME_SPEED, &value, sizeof(value)) == STORAGE_OK && value >= 100 && value <= 5000)
-        g_m1_debug.home_speed = value;
-    if (ParamStorage_Read(PARAM_ID_M1_HOME_ACCEL, &value, sizeof(value)) == STORAGE_OK && value >= 100 && value <= 5000)
-        g_m1_debug.home_accel = value;
-    if (ParamStorage_Read(PARAM_ID_M1_END_SPEED, &value, sizeof(value)) == STORAGE_OK && value >= 100 && value <= 5000)
-        g_m1_debug.end_speed = value;
-    if (ParamStorage_Read(PARAM_ID_M1_END_ACCEL, &value, sizeof(value)) == STORAGE_OK && value >= 100 && value <= 5000)
-        g_m1_debug.end_accel = value;
-    if (ParamStorage_Read(PARAM_ID_M1_ORIGIN_PULSE, &value, sizeof(value)) == STORAGE_OK)
-        g_m1_debug.origin_pulse = value;
-    if (ParamStorage_Read(PARAM_ID_M1_END_PULSE, &value, sizeof(value)) == STORAGE_OK)
-        g_m1_debug.end_pulse = value;
-    if (ParamStorage_Read(PARAM_ID_M1_CURRENT_PULSE, &value, sizeof(value)) == STORAGE_OK)
-    {
-        g_m1_debug.current_pulse = value;
-        motionAlg.axis[0].current_pulse = (int64_t)value;
+    /* 加载三轴标定参数（M1/M2/M3） */
+    for (uint8_t hw = 1; hw <= 3; hw++) {
+        uint8_t alg = hw - 1;
+        if (ParamStorage_Read(Calib_ParamId(hw, 0), &value, sizeof(value)) == STORAGE_OK && value >= 100 && value <= 5000)
+            g_calib[alg].home_speed = value;
+        if (ParamStorage_Read(Calib_ParamId(hw, 1), &value, sizeof(value)) == STORAGE_OK && value >= 100 && value <= 5000)
+            g_calib[alg].home_accel = value;
+        if (ParamStorage_Read(Calib_ParamId(hw, 2), &value, sizeof(value)) == STORAGE_OK && value >= 100 && value <= 5000)
+            g_calib[alg].end_speed = value;
+        if (ParamStorage_Read(Calib_ParamId(hw, 3), &value, sizeof(value)) == STORAGE_OK && value >= 100 && value <= 5000)
+            g_calib[alg].end_accel = value;
+        if (ParamStorage_Read(Calib_ParamId(hw, 4), &value, sizeof(value)) == STORAGE_OK)
+            g_calib[alg].origin_pulse = value;
+        if (ParamStorage_Read(Calib_ParamId(hw, 5), &value, sizeof(value)) == STORAGE_OK)
+            g_calib[alg].end_pulse = value;
+        if (ParamStorage_Read(Calib_ParamId(hw, 6), &value, sizeof(value)) == STORAGE_OK) {
+            g_calib[alg].current_pulse = value;
+            motionAlg.axis[alg].current_pulse = (int64_t)value;
+        }
+        if (ParamStorage_Read(Calib_ParamId(hw, 7), &value, sizeof(value)) == STORAGE_OK)
+            g_calib[alg].calib_flags = value;
     }
-    if (ParamStorage_Read(PARAM_ID_M1_CALIB_FLAGS, &value, sizeof(value)) == STORAGE_OK)
-        g_m1_debug.calib_flags = value;
     
     motionAlg.home_search_target = 0;
     motionAlg.sync_active = false;
@@ -239,7 +253,9 @@ static void Alg_StopAxis(uint8_t axis)
 static void Alg_LimitProtect(void)
 {
     // ---- 门对（axis1=M2, axis2=M3）----
-    bool door_moving = Alg_AxisIsMoving(1) || Alg_AxisIsMoving(2);
+    // 标定中的门轴跳过普通限位保护（标定本身在搜限位）
+    bool door_moving = (g_calib[1].stage == CALIB_IDLE && Alg_AxisIsMoving(1)) ||
+                       (g_calib[2].stage == CALIB_IDLE && Alg_AxisIsMoving(2));
     bool door1_active = SensorDetect_IsDoorOpen(1) || SensorDetect_IsDoorClamped(1);
     bool door2_active = SensorDetect_IsDoorOpen(2) || SensorDetect_IsDoorClamped(2);
     bool door1_edge = door1_active && !prev_door1_limit;
@@ -254,7 +270,7 @@ static void Alg_LimitProtect(void)
     }
 
     // ---- 归中（axis0=M1）----
-    bool m1_moving = (g_m1_debug.stage == M1_DEBUG_IDLE) &&
+    bool m1_moving = (g_calib[0].stage == CALIB_IDLE) &&
                      (Alg_AxisIsMoving(0) || (motionAlg.axis[0].state == ALG_STATE_HOME_SEARCH));
     bool home_right = SensorDetect_IsHomeRightLimit();
     bool home_left  = SensorDetect_IsHomeFound();
@@ -371,8 +387,8 @@ void Alg_MotionTask(void)
             axis->last_pulse = axis->current_pulse;
         }
 
-        // M1 专用标定/往返流程优先处理限位，避免被普通归中逻辑抢先终止
-        Alg_ProcessM1Debug();
+        // 轴标定流程优先处理限位，避免被普通归中逻辑抢先终止
+        Alg_ProcessCalib();
 
         // ===== 限位保护：运动过程中对应限位传感器触发 → 正常停止（非报警/急停） =====
         Alg_LimitProtect();
@@ -594,27 +610,46 @@ void Alg_HomeSearch(uint16_t search_speed, uint16_t fine_speed, uint16_t acceler
     printf("Axis %d home search started, search speed %d PPS\r\n", axis + 1, search_speed);
 }
 
-static void Alg_M1DebugStartMove(bool direction, uint32_t speed, uint32_t accel)
+/* ===================== 标定参数 ID 映射 ===================== */
+static uint16_t Calib_ParamId(uint8_t hw, uint8_t field)
 {
-    AxisAlg_t *axis = &motionAlg.axis[0];
-    int64_t search_target = direction ? INT64_MAX / 4 : INT64_MIN / 4;
-
-    if (speed > axis_max_pps[0]) speed = axis_max_pps[0];
-
-    axis->target_pulse = search_target;
-    axis->current_pps = M1_DEBUG_MIN_SPEED;
-    axis->target_pps = speed;
-    axis->acceleration = accel;
-    axis->deceleration = accel;
-    axis->direction = direction;
-    Alg_M1DebugCalculateRampTime();
-    MC_StartPulse(1, direction, M1_DEBUG_MIN_SPEED);
-    g_m1_debug.timeout_tick = HAL_GetTick() + M1_DEBUG_TIMEOUT_MS;
+    static const uint16_t ids[3][8] = {
+        { PARAM_ID_M1_HOME_SPEED, PARAM_ID_M1_HOME_ACCEL, PARAM_ID_M1_END_SPEED, PARAM_ID_M1_END_ACCEL,
+          PARAM_ID_M1_ORIGIN_PULSE, PARAM_ID_M1_END_PULSE, PARAM_ID_M1_CURRENT_PULSE, PARAM_ID_M1_CALIB_FLAGS },
+        { PARAM_ID_M2_HOME_SPEED, PARAM_ID_M2_HOME_ACCEL, PARAM_ID_M2_END_SPEED, PARAM_ID_M2_END_ACCEL,
+          PARAM_ID_M2_ORIGIN_PULSE, PARAM_ID_M2_END_PULSE, PARAM_ID_M2_CURRENT_PULSE, PARAM_ID_M2_CALIB_FLAGS },
+        { PARAM_ID_M3_HOME_SPEED, PARAM_ID_M3_HOME_ACCEL, PARAM_ID_M3_END_SPEED, PARAM_ID_M3_END_ACCEL,
+          PARAM_ID_M3_ORIGIN_PULSE, PARAM_ID_M3_END_PULSE, PARAM_ID_M3_CURRENT_PULSE, PARAM_ID_M3_CALIB_FLAGS },
+    };
+    if (hw < 1 || hw > 3 || field > 7) return 0;
+    return ids[hw - 1][field];
 }
 
-static void Alg_M1DebugCalculateRampTime(void)
+/* ===================== 标定传感器抽象 ===================== */
+static bool Calib_OriginActive(uint8_t hw)
 {
-    AxisAlg_t *axis = &motionAlg.axis[0];
+    switch (hw) {
+        case 1: return SensorDetect_IsHomeFound();       /* M1: 原点(左)限位 */
+        case 2: return SensorDetect_IsDoorClamped(1);    /* M2: 门夹紧=原点(关闭位) */
+        case 3: return SensorDetect_IsDoorClamped(2);    /* M3: 门夹紧=原点(关闭位) */
+        default: return false;
+    }
+}
+static bool Calib_EndActive(uint8_t hw)
+{
+    switch (hw) {
+        case 1: return SensorDetect_IsHomeRightLimit();  /* M1: 右限位 */
+        case 2: return SensorDetect_IsDoorOpen(1);       /* M2: 门到位=末端(开启位) */
+        case 3: return SensorDetect_IsDoorOpen(2);       /* M3: 门到位=末端(开启位) */
+        default: return false;
+    }
+}
+
+/* ===================== 标定内部函数 ===================== */
+static void Calib_CalculateRampTime(uint8_t hw)
+{
+    uint8_t alg = hw - 1;
+    AxisAlg_t *axis = &motionAlg.axis[alg];
     uint32_t speed_diff = (axis->target_pps > axis->current_pps)
                         ? axis->target_pps - axis->current_pps
                         : axis->current_pps - axis->target_pps;
@@ -629,315 +664,360 @@ static void Alg_M1DebugCalculateRampTime(void)
                 ? ALG_STATE_ACCELERATING : ALG_STATE_DECELERATING;
 }
 
-static void Alg_M1DebugStartPositionMove(int64_t target, uint32_t speed, uint32_t accel)
+/* 标定搜索启动：向目标方向匀速搜索，直到调用方覆盖 state 为具体阶段 */
+static void Calib_StartSearch(uint8_t hw, bool direction, uint32_t speed, uint32_t accel)
 {
-    AxisAlg_t *axis = &motionAlg.axis[0];
-    if (speed > axis_max_pps[0]) speed = axis_max_pps[0];
+    uint8_t alg = hw - 1;
+    AxisAlg_t *axis = &motionAlg.axis[alg];
+    CalibCtx_t *cc = &g_calib[alg];
+    int64_t search_target = direction ? INT64_MAX / 4 : INT64_MIN / 4;
+
+    if (speed > axis_max_pps[alg]) speed = axis_max_pps[alg];
+
+    axis->target_pulse = search_target;
+    axis->current_pps = CALIB_MIN_SPEED;
+    axis->target_pps = speed;
+    axis->acceleration = accel;
+    axis->deceleration = accel;
+    axis->direction = direction;
+    Calib_CalculateRampTime(hw);
+    MC_StartPulse(hw, direction, CALIB_MIN_SPEED);
+    cc->timeout_tick = HAL_GetTick() + CALIB_TIMEOUT_MS;
+}
+
+/* 标定定位运动启动：运动到指定脉冲位置 */
+static void Calib_StartPositionMove(uint8_t hw, int64_t target, uint32_t speed, uint32_t accel)
+{
+    uint8_t alg = hw - 1;
+    AxisAlg_t *axis = &motionAlg.axis[alg];
+    CalibCtx_t *cc = &g_calib[alg];
+
+    if (speed > axis_max_pps[alg]) speed = axis_max_pps[alg];
     axis->target_pulse = target;
-    axis->current_pps = M1_DEBUG_MIN_SPEED;
+    axis->current_pps = CALIB_MIN_SPEED;
     axis->target_pps = speed;
     axis->acceleration = accel;
     axis->deceleration = accel;
     axis->direction = target > axis->current_pulse;
-    Alg_M1DebugCalculateRampTime();
-    MC_StartPulse(1, axis->direction, M1_DEBUG_MIN_SPEED);
-    g_m1_debug.timeout_tick = HAL_GetTick() + M1_DEBUG_TIMEOUT_MS;
+    Calib_CalculateRampTime(hw);
+    MC_StartPulse(hw, axis->direction, CALIB_MIN_SPEED);
+    cc->timeout_tick = HAL_GetTick() + CALIB_TIMEOUT_MS;
 }
 
-static void Alg_M1DebugSaveCalibration(void)
+static void Calib_SaveParams(uint8_t hw)
 {
-    uint32_t origin = g_m1_debug.origin_pulse;
-    uint32_t end = g_m1_debug.end_pulse;
-    uint32_t current = g_m1_debug.current_pulse;
-    uint32_t flags = g_m1_debug.calib_flags;
-    ParamStorage_Write(PARAM_ID_M1_ORIGIN_PULSE, &origin, sizeof(origin));
-    ParamStorage_Write(PARAM_ID_M1_END_PULSE, &end, sizeof(end));
-    ParamStorage_Write(PARAM_ID_M1_CURRENT_PULSE, &current, sizeof(current));
-    ParamStorage_Write(PARAM_ID_M1_CALIB_FLAGS, &flags, sizeof(flags));
+    uint8_t alg = hw - 1;
+    CalibCtx_t *cc = &g_calib[alg];
+    uint32_t origin = cc->origin_pulse;
+    uint32_t end = cc->end_pulse;
+    uint32_t current = cc->current_pulse;
+    uint32_t flags = cc->calib_flags;
+    ParamStorage_Write(Calib_ParamId(hw, 4), &origin, sizeof(origin));
+    ParamStorage_Write(Calib_ParamId(hw, 5), &end, sizeof(end));
+    ParamStorage_Write(Calib_ParamId(hw, 6), &current, sizeof(current));
+    ParamStorage_Write(Calib_ParamId(hw, 7), &flags, sizeof(flags));
 }
 
-static void Alg_M1DebugFinish(bool success)
+static void Calib_Finish(uint8_t hw, bool success)
 {
-    Alg_StopAxis(0);
+    uint8_t alg = hw - 1;
+    Alg_StopAxis(alg);
     if (!success) {
-        motionAlg.axis[0].state = ALG_STATE_ERROR;
-        g_m1_debug.stage = M1_DEBUG_IDLE;
-        printf("M1 debug operation failed\r\n");
-        return;
+        motionAlg.axis[alg].state = ALG_STATE_ERROR;
+        printf("Axis %d calibration operation failed\r\n", hw);
     }
-    g_m1_debug.stage = M1_DEBUG_IDLE;
+    g_calib[alg].stage = CALIB_IDLE;
+    g_calib_active = 0;
 }
 
-static void Alg_ProcessM1Debug(void)
+/* 标定速度斜坡（加速段由通用斜坡处理，保持标定阶段状态） */
+static void Calib_ProcessRamp(uint8_t hw)
 {
-    if (g_m1_debug.stage == M1_DEBUG_IDLE) return;
-
-    AxisAlg_t *axis = &motionAlg.axis[0];
-    uint32_t now = HAL_GetTick();
-
-    if (axis->state == ALG_STATE_IDLE && SensorDetect_IsHomeFound()) {
-        axis->current_pulse = 0;
-        g_m1_debug.current_pulse = 0;
-        g_m1_debug.origin_pulse = 0;
-        g_m1_debug.calib_flags |= M1_DEBUG_FLAG_ORIGIN_VALID | M1_DEBUG_FLAG_CURRENT_VALID;
-        Alg_M1DebugSaveCalibration();
-        if (g_m1_debug.stage == M1_DEBUG_RETURN_ORIGIN_FOR_END) {
-            g_m1_debug.stage = M1_DEBUG_SEARCH_END;
-            Alg_M1DebugStartMove(true, g_m1_debug.end_speed, g_m1_debug.end_accel);
-            axis->state = ALG_STATE_M1_DEBUG_END_SEARCH;
-            printf("M1 origin confirmed, end search started\r\n");
-        } else if (g_m1_debug.stage == M1_DEBUG_RETURN_ORIGIN_FOR_MOVE) {
-            g_m1_debug.stage = M1_DEBUG_MOVE_END;
-            Alg_M1DebugStartPositionMove((int64_t)g_m1_debug.end_pulse,
-                                         g_m1_debug.end_speed, g_m1_debug.end_accel);
-            axis->state = ALG_STATE_M1_DEBUG_TO_END;
-            printf("M1 origin confirmed, move to end started\r\n");
-        }
-        return;
-    }
-
-    if (axis->alarm || now > g_m1_debug.timeout_tick) {
-        Alg_M1DebugFinish(false);
-        return;
-    }
-
-    if (axis->state == ALG_STATE_M1_DEBUG_HOME ||
-        axis->state == ALG_STATE_M1_DEBUG_END_SEARCH)
-    {
-        // 搜索状态的速度变化仍由现有线性斜坡处理，限位则立即停脉冲。
-        Alg_M1DebugProcessRamp();
-
-        if (g_m1_debug.stage == M1_DEBUG_HOME && SensorDetect_IsHomeFound()) {
-            Alg_StopAxis(0);
-            axis->current_pulse = 0;
-            g_m1_debug.origin_pulse = 0;
-            g_m1_debug.current_pulse = 0;
-            g_m1_debug.calib_flags |= M1_DEBUG_FLAG_ORIGIN_VALID | M1_DEBUG_FLAG_CURRENT_VALID;
-            Alg_M1DebugSaveCalibration();
-            g_m1_debug.stage = M1_DEBUG_IDLE;
-            printf("M1 origin found, position cleared and saved\r\n");
-            return;
-        }
-
-        if (g_m1_debug.stage == M1_DEBUG_SEARCH_END && SensorDetect_IsHomeRightLimit()) {
-            Alg_StopAxis(0);
-            if (axis->current_pulse < 0 || axis->current_pulse > UINT32_MAX) {
-                Alg_M1DebugFinish(false);
-                printf("M1 end pulse out of uint32 range\r\n");
-                return;
-            }
-            g_m1_debug.end_pulse = (uint32_t)axis->current_pulse;
-            g_m1_debug.current_pulse = g_m1_debug.end_pulse;
-            g_m1_debug.calib_flags |= M1_DEBUG_FLAG_END_VALID | M1_DEBUG_FLAG_CURRENT_VALID;
-            Alg_M1DebugSaveCalibration();
-            g_m1_debug.stage = M1_DEBUG_IDLE;
-            printf("M1 end found, position %lu pulses saved\r\n", (unsigned long)g_m1_debug.end_pulse);
-            return;
-        }
-    }
-
-    if (axis->state == ALG_STATE_M1_DEBUG_TO_ORIGIN) {
-        Alg_M1DebugProcessRamp();
-        if (SensorDetect_IsHomeFound()) {
-            Alg_StopAxis(0);
-            axis->current_pulse = 0;
-            g_m1_debug.current_pulse = 0;
-            g_m1_debug.calib_flags |= M1_DEBUG_FLAG_ORIGIN_VALID | M1_DEBUG_FLAG_CURRENT_VALID;
-            Alg_M1DebugSaveCalibration();
-            axis->state = ALG_STATE_IDLE;
-            // 下一次10ms周期才启动第二段，保证先停稳、清零，再从最小速度加速。
-            if (g_m1_debug.stage == M1_DEBUG_RETURN_ORIGIN_FOR_END) {
-                g_m1_debug.stage = M1_DEBUG_SEARCH_END;
-                Alg_M1DebugStartMove(true, g_m1_debug.end_speed, g_m1_debug.end_accel);
-                axis->state = ALG_STATE_M1_DEBUG_END_SEARCH;
-                printf("M1 origin confirmed, end search started\r\n");
-            } else if (g_m1_debug.stage == M1_DEBUG_RETURN_ORIGIN_FOR_MOVE) {
-                g_m1_debug.stage = M1_DEBUG_MOVE_END;
-                Alg_M1DebugStartPositionMove((int64_t)g_m1_debug.end_pulse,
-                                             g_m1_debug.end_speed, g_m1_debug.end_accel);
-                axis->state = ALG_STATE_M1_DEBUG_TO_END;
-                printf("M1 origin confirmed, move to end started\r\n");
-            }
-            return;
-        }
-    }
-
-    if (axis->state == ALG_STATE_M1_DEBUG_TO_END) {
-        Alg_M1DebugProcessRamp();
-        if (axis->state == ALG_STATE_IDLE) {
-            if (axis->current_pulse >= 0 && axis->current_pulse <= UINT32_MAX) {
-                g_m1_debug.current_pulse = (uint32_t)axis->current_pulse;
-                g_m1_debug.calib_flags |= M1_DEBUG_FLAG_CURRENT_VALID;
-                Alg_M1DebugSaveCalibration();
-                g_m1_debug.stage = M1_DEBUG_IDLE;
-                printf("M1 moved to end position\r\n");
-            } else {
-                Alg_M1DebugFinish(false);
-            }
-        }
-    }
-}
-
-static void Alg_M1DebugProcessRamp(void)
-{
-    AxisAlg_t *axis = &motionAlg.axis[0];
-    AlgState_t debug_state = axis->state;
+    uint8_t alg = hw - 1;
+    AxisAlg_t *axis = &motionAlg.axis[alg];
+    AlgState_t calib_state = axis->state;
 
     if (axis->current_pps < axis->target_pps) {
         axis->state = ALG_STATE_ACCELERATING;
-        Alg_ProcessRamp(0);
+        Alg_ProcessRamp(alg);
         if (axis->state == ALG_STATE_ACCELERATING || axis->state == ALG_STATE_RUNNING)
-            axis->state = debug_state;
+            axis->state = calib_state;
     }
 }
 
-void Alg_M1DebugHome(void)
+/* 标定主处理：每10ms周期处理标定中轴 */
+static void Alg_ProcessCalib(void)
 {
-    AxisAlg_t *axis = &motionAlg.axis[0];
-    if (g_m1_debug.stage != M1_DEBUG_IDLE || axis->state != ALG_STATE_IDLE || axis->alarm) {
-        printf("M1 home busy or alarm\r\n");
-        return;
-    }
-    g_m1_debug.stage = M1_DEBUG_HOME;
-    if (SensorDetect_IsHomeFound()) {
-        Alg_StopAxis(0);
+    if (g_calib_active == 0) return;
+
+    uint8_t hw = g_calib_active;
+    uint8_t alg = hw - 1;
+    CalibCtx_t *cc = &g_calib[alg];
+    AxisAlg_t *axis = &motionAlg.axis[alg];
+    uint32_t now = HAL_GetTick();
+
+    /* 回程到原点：空闲且原点有效 → 确认原点并进入下一段 */
+    if (axis->state == ALG_STATE_IDLE && Calib_OriginActive(hw)) {
         axis->current_pulse = 0;
-        g_m1_debug.origin_pulse = 0;
-        g_m1_debug.current_pulse = 0;
-        g_m1_debug.calib_flags |= M1_DEBUG_FLAG_ORIGIN_VALID | M1_DEBUG_FLAG_CURRENT_VALID;
-        Alg_M1DebugSaveCalibration();
-        g_m1_debug.stage = M1_DEBUG_IDLE;
-        printf("M1 origin already active, position cleared\r\n");
+        cc->current_pulse = 0;
+        cc->origin_pulse = 0;
+        cc->calib_flags |= CALIB_FLAG_ORIGIN_VALID | CALIB_FLAG_CURRENT_VALID;
+        Calib_SaveParams(hw);
+        if (cc->stage == CALIB_RETURN_ORIGIN_FOR_END) {
+            cc->stage = CALIB_SEARCH_END;
+            Calib_StartSearch(hw, true, cc->end_speed, cc->end_accel);
+            axis->state = ALG_STATE_CALIB_END_SEARCH;
+            printf("Axis %d origin confirmed, end search started\r\n", hw);
+        } else if (cc->stage == CALIB_RETURN_ORIGIN_FOR_MOVE) {
+            cc->stage = CALIB_MOVE_END;
+            Calib_StartPositionMove(hw, (int64_t)cc->end_pulse, cc->end_speed, cc->end_accel);
+            axis->state = ALG_STATE_CALIB_TO_END;
+            printf("Axis %d origin confirmed, move to end started\r\n", hw);
+        }
         return;
     }
-    Alg_M1DebugStartMove(false, g_m1_debug.home_speed, g_m1_debug.home_accel);
-    axis->state = ALG_STATE_M1_DEBUG_HOME;
-    printf("M1 origin search started: speed=%lu accel=%lu\r\n",
-           (unsigned long)g_m1_debug.home_speed, (unsigned long)g_m1_debug.home_accel);
-}
 
-void Alg_M1DebugCalibrateEnd(void)
-{
-    AxisAlg_t *axis = &motionAlg.axis[0];
-    if (g_m1_debug.stage != M1_DEBUG_IDLE || axis->state != ALG_STATE_IDLE || axis->alarm) {
-        printf("M1 end calibration busy or alarm\r\n");
+    /* 报警/超时 → 失败 */
+    if (axis->alarm || now > cc->timeout_tick) {
+        Calib_Finish(hw, false);
         return;
     }
-    if (SensorDetect_IsHomeRightLimit()) {
-        if (axis->current_pulse < 0 || axis->current_pulse > UINT32_MAX) {
-            printf("M1 current end pulse out of uint32 range\r\n");
+
+    /* 搜索阶段：原点搜索 / 末端搜索 */
+    if (axis->state == ALG_STATE_CALIB_HOME || axis->state == ALG_STATE_CALIB_END_SEARCH) {
+        Calib_ProcessRamp(hw);
+
+        if (cc->stage == CALIB_HOME && Calib_OriginActive(hw)) {
+            Alg_StopAxis(alg);
+            axis->current_pulse = 0;
+            cc->origin_pulse = 0;
+            cc->current_pulse = 0;
+            cc->calib_flags |= CALIB_FLAG_ORIGIN_VALID | CALIB_FLAG_CURRENT_VALID;
+            Calib_SaveParams(hw);
+            cc->stage = CALIB_IDLE;
+            g_calib_active = 0;
+            printf("Axis %d origin found, position cleared and saved\r\n", hw);
             return;
         }
-        Alg_StopAxis(0);
-        g_m1_debug.end_pulse = (uint32_t)axis->current_pulse;
-        g_m1_debug.current_pulse = g_m1_debug.end_pulse;
-        g_m1_debug.calib_flags |= M1_DEBUG_FLAG_END_VALID | M1_DEBUG_FLAG_CURRENT_VALID;
-        Alg_M1DebugSaveCalibration();
-        printf("M1 end limit already active, position %lu pulses saved\r\n",
-               (unsigned long)g_m1_debug.end_pulse);
+
+        if (cc->stage == CALIB_SEARCH_END && Calib_EndActive(hw)) {
+            Alg_StopAxis(alg);
+            if (axis->current_pulse < 0 || axis->current_pulse > UINT32_MAX) {
+                Calib_Finish(hw, false);
+                printf("Axis %d end pulse out of uint32 range\r\n", hw);
+                return;
+            }
+            cc->end_pulse = (uint32_t)axis->current_pulse;
+            cc->current_pulse = cc->end_pulse;
+            cc->calib_flags |= CALIB_FLAG_END_VALID | CALIB_FLAG_CURRENT_VALID;
+            Calib_SaveParams(hw);
+            cc->stage = CALIB_IDLE;
+            g_calib_active = 0;
+            printf("Axis %d end found, position %lu pulses saved\r\n",
+                   hw, (unsigned long)cc->end_pulse);
+            return;
+        }
+    }
+
+    /* 回原点段（返程搜索） */
+    if (axis->state == ALG_STATE_CALIB_TO_ORIGIN) {
+        Calib_ProcessRamp(hw);
+        if (Calib_OriginActive(hw)) {
+            Alg_StopAxis(alg);
+            axis->current_pulse = 0;
+            cc->current_pulse = 0;
+            cc->calib_flags |= CALIB_FLAG_ORIGIN_VALID | CALIB_FLAG_CURRENT_VALID;
+            Calib_SaveParams(hw);
+            axis->state = ALG_STATE_IDLE;
+            /* 下一次10ms周期才启动第二段，保证先停稳、清零，再从最小速度加速 */
+            if (cc->stage == CALIB_RETURN_ORIGIN_FOR_END) {
+                cc->stage = CALIB_SEARCH_END;
+                Calib_StartSearch(hw, true, cc->end_speed, cc->end_accel);
+                axis->state = ALG_STATE_CALIB_END_SEARCH;
+                printf("Axis %d origin confirmed, end search started\r\n", hw);
+            } else if (cc->stage == CALIB_RETURN_ORIGIN_FOR_MOVE) {
+                cc->stage = CALIB_MOVE_END;
+                Calib_StartPositionMove(hw, (int64_t)cc->end_pulse, cc->end_speed, cc->end_accel);
+                axis->state = ALG_STATE_CALIB_TO_END;
+                printf("Axis %d origin confirmed, move to end started\r\n", hw);
+            }
+            return;
+        }
+    }
+
+    /* 运动到末端段 */
+    if (axis->state == ALG_STATE_CALIB_TO_END) {
+        Calib_ProcessRamp(hw);
+        if (axis->state == ALG_STATE_IDLE) {
+            if (axis->current_pulse >= 0 && axis->current_pulse <= UINT32_MAX) {
+                cc->current_pulse = (uint32_t)axis->current_pulse;
+                cc->calib_flags |= CALIB_FLAG_CURRENT_VALID;
+                Calib_SaveParams(hw);
+                cc->stage = CALIB_IDLE;
+                g_calib_active = 0;
+                printf("Axis %d moved to end position\r\n", hw);
+            } else {
+                Calib_Finish(hw, false);
+            }
+        }
+    }
+}
+
+void Alg_CalibHome(uint8_t hw)
+{
+    uint8_t alg = hw - 1;
+    AxisAlg_t *axis = &motionAlg.axis[alg];
+    CalibCtx_t *cc = &g_calib[alg];
+
+    if (g_calib_active != 0 || axis->state != ALG_STATE_IDLE || axis->alarm) {
+        printf("Axis %d home busy or alarm\r\n", hw);
         return;
     }
-    g_m1_debug.stage = M1_DEBUG_RETURN_ORIGIN_FOR_END;
-    if (SensorDetect_IsHomeFound()) {
-        Alg_StopAxis(0);
+    cc->stage = CALIB_HOME;
+    g_calib_active = hw;
+    if (Calib_OriginActive(hw)) {
+        Alg_StopAxis(alg);
         axis->current_pulse = 0;
-        g_m1_debug.current_pulse = 0;
+        cc->origin_pulse = 0;
+        cc->current_pulse = 0;
+        cc->calib_flags |= CALIB_FLAG_ORIGIN_VALID | CALIB_FLAG_CURRENT_VALID;
+        Calib_SaveParams(hw);
+        cc->stage = CALIB_IDLE;
+        g_calib_active = 0;
+        printf("Axis %d origin already active, position cleared\r\n", hw);
+        return;
+    }
+    Calib_StartSearch(hw, false, cc->home_speed, cc->home_accel);
+    axis->state = ALG_STATE_CALIB_HOME;
+    printf("Axis %d origin search started: speed=%lu accel=%lu\r\n",
+           hw, (unsigned long)cc->home_speed, (unsigned long)cc->home_accel);
+}
+
+void Alg_CalibCalibrateEnd(uint8_t hw)
+{
+    uint8_t alg = hw - 1;
+    AxisAlg_t *axis = &motionAlg.axis[alg];
+    CalibCtx_t *cc = &g_calib[alg];
+
+    if (g_calib_active != 0 || axis->state != ALG_STATE_IDLE || axis->alarm) {
+        printf("Axis %d end calibration busy or alarm\r\n", hw);
+        return;
+    }
+    if (Calib_EndActive(hw)) {
+        if (axis->current_pulse < 0 || axis->current_pulse > UINT32_MAX) {
+            printf("Axis %d current end pulse out of uint32 range\r\n", hw);
+            return;
+        }
+        Alg_StopAxis(alg);
+        cc->end_pulse = (uint32_t)axis->current_pulse;
+        cc->current_pulse = cc->end_pulse;
+        cc->calib_flags |= CALIB_FLAG_END_VALID | CALIB_FLAG_CURRENT_VALID;
+        Calib_SaveParams(hw);
+        printf("Axis %d end limit already active, position %lu pulses saved\r\n",
+               hw, (unsigned long)cc->end_pulse);
+        return;
+    }
+    cc->stage = CALIB_RETURN_ORIGIN_FOR_END;
+    g_calib_active = hw;
+    if (Calib_OriginActive(hw)) {
+        Alg_StopAxis(alg);
+        axis->current_pulse = 0;
+        cc->current_pulse = 0;
         axis->state = ALG_STATE_IDLE;
         return;
     }
-    Alg_M1DebugStartMove(false, g_m1_debug.home_speed, g_m1_debug.home_accel);
-    axis->state = ALG_STATE_M1_DEBUG_TO_ORIGIN;
-    printf("M1 end calibration: returning to origin\r\n");
+    Calib_StartSearch(hw, false, cc->home_speed, cc->home_accel);
+    axis->state = ALG_STATE_CALIB_TO_ORIGIN;
+    printf("Axis %d end calibration: returning to origin\r\n", hw);
 }
 
-void Alg_M1DebugMoveToEnd(void)
+void Alg_CalibMoveToEnd(uint8_t hw)
 {
-    AxisAlg_t *axis = &motionAlg.axis[0];
-    if (g_m1_debug.stage != M1_DEBUG_IDLE || axis->state != ALG_STATE_IDLE || axis->alarm) {
-        printf("M1 move-to-end busy or alarm\r\n");
+    uint8_t alg = hw - 1;
+    AxisAlg_t *axis = &motionAlg.axis[alg];
+    CalibCtx_t *cc = &g_calib[alg];
+
+    if (g_calib_active != 0 || axis->state != ALG_STATE_IDLE || axis->alarm) {
+        printf("Axis %d move-to-end busy or alarm\r\n", hw);
         return;
     }
-    if ((g_m1_debug.calib_flags & M1_DEBUG_FLAG_END_VALID) == 0) {
-        printf("M1 end position is not calibrated\r\n");
+    if ((cc->calib_flags & CALIB_FLAG_END_VALID) == 0) {
+        printf("Axis %d end position is not calibrated\r\n", hw);
         return;
     }
-    g_m1_debug.stage = M1_DEBUG_RETURN_ORIGIN_FOR_MOVE;
-    if (SensorDetect_IsHomeFound()) {
-        Alg_StopAxis(0);
+    cc->stage = CALIB_RETURN_ORIGIN_FOR_MOVE;
+    g_calib_active = hw;
+    if (Calib_OriginActive(hw)) {
+        Alg_StopAxis(alg);
         axis->current_pulse = 0;
         axis->state = ALG_STATE_IDLE;
         return;
     }
-    Alg_M1DebugStartMove(false, g_m1_debug.home_speed, g_m1_debug.home_accel);
-    axis->state = ALG_STATE_M1_DEBUG_TO_ORIGIN;
-    printf("M1 move-to-end: returning to origin\r\n");
+    Calib_StartSearch(hw, false, cc->home_speed, cc->home_accel);
+    axis->state = ALG_STATE_CALIB_TO_ORIGIN;
+    printf("Axis %d move-to-end: returning to origin\r\n", hw);
 }
 
-void Alg_M1DebugSavePosition(void)
+void Alg_CalibSavePosition(uint8_t hw)
 {
-    if (g_m1_debug.stage != M1_DEBUG_IDLE || motionAlg.axis[0].state != ALG_STATE_IDLE) {
-        printf("M1 is moving, cannot save position\r\n");
+    uint8_t alg = hw - 1;
+    CalibCtx_t *cc = &g_calib[alg];
+    if (cc->stage != CALIB_IDLE || motionAlg.axis[alg].state != ALG_STATE_IDLE) {
+        printf("Axis %d is moving, cannot save position\r\n", hw);
         return;
     }
-    if (motionAlg.axis[0].current_pulse < 0) {
-        printf("M1 position is negative, cannot save as uint32\r\n");
+    if (motionAlg.axis[alg].current_pulse < 0) {
+        printf("Axis %d position is negative, cannot save as uint32\r\n", hw);
         return;
     }
-    g_m1_debug.current_pulse = (uint32_t)motionAlg.axis[0].current_pulse;
-    g_m1_debug.calib_flags |= M1_DEBUG_FLAG_CURRENT_VALID;
-    Alg_M1DebugSaveCalibration();
-    printf("M1 current position saved: %lu pulses\r\n", (unsigned long)g_m1_debug.current_pulse);
+    cc->current_pulse = (uint32_t)motionAlg.axis[alg].current_pulse;
+    cc->calib_flags |= CALIB_FLAG_CURRENT_VALID;
+    Calib_SaveParams(hw);
+    printf("Axis %d current position saved: %lu pulses\r\n",
+           hw, (unsigned long)cc->current_pulse);
 }
 
-void Alg_M1DebugLoadPosition(void)
+void Alg_CalibSetParam(uint8_t hw, bool is_home, uint16_t speed, uint16_t acceleration)
 {
-    motionAlg.axis[0].current_pulse = (int64_t)g_m1_debug.current_pulse;
-}
-
-void Alg_M1DebugSetHomeParam(uint16_t speed, uint16_t acceleration)
-{
-    g_m1_debug.home_speed = speed;
-    g_m1_debug.home_accel = acceleration;
-    uint32_t value = speed;
-    ParamStorage_Write(PARAM_ID_M1_HOME_SPEED, &value, sizeof(value));
-    value = acceleration;
-    ParamStorage_Write(PARAM_ID_M1_HOME_ACCEL, &value, sizeof(value));
-}
-
-void Alg_M1DebugSetEndParam(uint16_t speed, uint16_t acceleration)
-{
-    g_m1_debug.end_speed = speed;
-    g_m1_debug.end_accel = acceleration;
-    uint32_t value = speed;
-    ParamStorage_Write(PARAM_ID_M1_END_SPEED, &value, sizeof(value));
-    value = acceleration;
-    ParamStorage_Write(PARAM_ID_M1_END_ACCEL, &value, sizeof(value));
-}
-
-    void Alg_M1DebugPrintParams(void)
-    {
-        printf("=== M1 Saved Parameters ===\r\n");
-        printf("Home: speed=%lu PPS, accel=%lu PPS/s\r\n",
-            (unsigned long)g_m1_debug.home_speed,
-            (unsigned long)g_m1_debug.home_accel);
-        printf("End: speed=%lu PPS, accel=%lu PPS/s\r\n",
-            (unsigned long)g_m1_debug.end_speed,
-            (unsigned long)g_m1_debug.end_accel);
-        printf("Origin: %lu pulses\r\n", (unsigned long)g_m1_debug.origin_pulse);
-        printf("End position: %lu pulses\r\n", (unsigned long)g_m1_debug.end_pulse);
-        printf("Current position: %lu pulses\r\n", (unsigned long)g_m1_debug.current_pulse);
-        printf("Flags: 0x%08lX [origin=%s, end=%s, current=%s]\r\n",
-            (unsigned long)g_m1_debug.calib_flags,
-            (g_m1_debug.calib_flags & M1_DEBUG_FLAG_ORIGIN_VALID) ? "VALID" : "INVALID",
-            (g_m1_debug.calib_flags & M1_DEBUG_FLAG_END_VALID) ? "VALID" : "INVALID",
-            (g_m1_debug.calib_flags & M1_DEBUG_FLAG_CURRENT_VALID) ? "VALID" : "INVALID");
-        printf("Runtime position: %ld pulses\r\n", (long)motionAlg.axis[0].current_pulse);
-        printf("===========================\r\n");
+    uint8_t alg = hw - 1;
+    CalibCtx_t *cc = &g_calib[alg];
+    if (is_home) {
+        cc->home_speed = speed;
+        cc->home_accel = acceleration;
+    } else {
+        cc->end_speed = speed;
+        cc->end_accel = acceleration;
     }
+    uint32_t value = speed;
+    ParamStorage_Write(Calib_ParamId(hw, is_home ? 0 : 2), &value, sizeof(value));
+    value = acceleration;
+    ParamStorage_Write(Calib_ParamId(hw, is_home ? 1 : 3), &value, sizeof(value));
+}
 
-bool Alg_M1DebugIsBusy(void)
+void Alg_CalibPrintParams(uint8_t hw)
 {
-    return g_m1_debug.stage != M1_DEBUG_IDLE;
+    uint8_t alg = hw - 1;
+    CalibCtx_t *cc = &g_calib[alg];
+    printf("=== Axis %d Saved Parameters ===\r\n", hw);
+    printf("Home: speed=%lu PPS, accel=%lu PPS/s\r\n",
+           (unsigned long)cc->home_speed, (unsigned long)cc->home_accel);
+    printf("End: speed=%lu PPS, accel=%lu PPS/s\r\n",
+           (unsigned long)cc->end_speed, (unsigned long)cc->end_accel);
+    printf("Origin: %lu pulses\r\n", (unsigned long)cc->origin_pulse);
+    printf("End position: %lu pulses\r\n", (unsigned long)cc->end_pulse);
+    printf("Current position: %lu pulses\r\n", (unsigned long)cc->current_pulse);
+    printf("Flags: 0x%08lX [origin=%s, end=%s, current=%s]\r\n",
+           (unsigned long)cc->calib_flags,
+           (cc->calib_flags & CALIB_FLAG_ORIGIN_VALID) ? "VALID" : "INVALID",
+           (cc->calib_flags & CALIB_FLAG_END_VALID) ? "VALID" : "INVALID",
+           (cc->calib_flags & CALIB_FLAG_CURRENT_VALID) ? "VALID" : "INVALID");
+    printf("Runtime position: %ld pulses\r\n", (long)motionAlg.axis[alg].current_pulse);
+    printf("===========================\r\n");
+}
+
+bool Alg_CalibIsBusy(void)
+{
+    return g_calib_active != 0;
 }
 
 /**
@@ -1052,7 +1132,10 @@ void Alg_StopAll(bool emergency)
     // （轴被置 IDLE），从而重新启动电机，导致"按停止却停不下来"。
     g_script.state = SCRIPT_IDLE;
     g_door_home.stage = DOOR_HOME_STAGE_IDLE;
-    g_m1_debug.stage = M1_DEBUG_IDLE;
+    for (uint8_t a = 0; a < 3; a++) {
+        g_calib[a].stage = CALIB_IDLE;
+    }
+    g_calib_active = 0;
     
     printf("All motion stopped. Emergency: %s\r\n", emergency ? "YES" : "NO");
 }

@@ -47,10 +47,10 @@ typedef enum {
     ALG_STATE_POSITIONING,
     ALG_STATE_HOME_SEARCH,
     ALG_STATE_DOOR_HOME_SEARCH,
-    ALG_STATE_M1_DEBUG_HOME,
-    ALG_STATE_M1_DEBUG_END_SEARCH,
-    ALG_STATE_M1_DEBUG_TO_ORIGIN,
-    ALG_STATE_M1_DEBUG_TO_END,
+    ALG_STATE_CALIB_HOME,        // 标定：搜索原点（任意轴标定时使用）
+    ALG_STATE_CALIB_END_SEARCH,  // 标定：搜索末端限位
+    ALG_STATE_CALIB_TO_ORIGIN,   // 标定：返回原点
+    ALG_STATE_CALIB_TO_END,      // 标定：运动到末端位置
     ALG_STATE_ERROR
 } AlgState_t;
 
@@ -151,15 +151,44 @@ void Alg_MoveRel(uint8_t axis, int64_t relative_position, uint16_t speed, uint16
  */
 void Alg_HomeSearch(uint16_t search_speed, uint16_t fine_speed, uint16_t acceleration, uint16_t deceleration, bool direction);
 
-void Alg_M1DebugHome(void);
-void Alg_M1DebugCalibrateEnd(void);
-void Alg_M1DebugMoveToEnd(void);
-void Alg_M1DebugSavePosition(void);
-void Alg_M1DebugLoadPosition(void);
-void Alg_M1DebugSetHomeParam(uint16_t speed, uint16_t acceleration);
-void Alg_M1DebugSetEndParam(uint16_t speed, uint16_t acceleration);
-void Alg_M1DebugPrintParams(void);
-bool Alg_M1DebugIsBusy(void);
+/**
+ * @brief  启动指定轴(硬件轴号1-3)的原点搜索标定
+ */
+void Alg_CalibHome(uint8_t hw_axis);
+
+/**
+ * @brief  启动指定轴的末端限位标定（先回原点再搜末端）
+ */
+void Alg_CalibCalibrateEnd(uint8_t hw_axis);
+
+/**
+ * @brief  标定后：从原点运动到末端位置
+ */
+void Alg_CalibMoveToEnd(uint8_t hw_axis);
+
+/**
+ * @brief  保存指定轴当前位置为当前坐标
+ */
+void Alg_CalibSavePosition(uint8_t hw_axis);
+
+/**
+ * @brief  设置指定轴标定参数
+ * @param  hw_axis 硬件轴号 1-3
+ * @param  is_home true=原点段参数, false=末端段参数
+ * @param  speed 速度 PPS
+ * @param  acceleration 加速度 PPS/s
+ */
+void Alg_CalibSetParam(uint8_t hw_axis, bool is_home, uint16_t speed, uint16_t acceleration);
+
+/**
+ * @brief  打印指定轴标定参数与位置
+ */
+void Alg_CalibPrintParams(uint8_t hw_axis);
+
+/**
+ * @brief  是否有标定流程正在进行
+ */
+bool Alg_CalibIsBusy(void);
 
 /**
  * @brief  门电机(M2/M3)同步运动（只作用于门轴 axis1/2，归中轴 axis0 永不参与）

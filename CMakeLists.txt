@@ -52,6 +52,8 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/sensor_detect.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/can_comm.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/drone_door_fsm.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/fsm_core.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/fsm_states.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/motion_alg.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/param_storage.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/system_control.c

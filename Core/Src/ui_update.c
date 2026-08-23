@@ -11,9 +11,13 @@ static lv_color_t get_state_color(SystemState_t state)
 {
     switch (state) {
         case SYS_STATE_IDLE:      return COLOR_GREEN;
-        case SYS_STATE_DOOR_OPEN:
-        case SYS_STATE_HOME_RETURN:
-        case SYS_STATE_DOOR_CLOSE:return COLOR_YELLOW;
+        case SYS_STATE_DOOR_OPENING:
+        case SYS_STATE_DOOR_OPEN_WAIT:
+        case SYS_STATE_HOME_CENTERING:
+        case SYS_STATE_HOME_ACK_WAIT:
+        case SYS_STATE_HOME_FAILED_WAIT:
+        case SYS_STATE_DOOR_CLOSING:
+        case SYS_STATE_DEBUG:     return COLOR_YELLOW;
         case SYS_STATE_FAULT:     return COLOR_RED;
         default:                  return lv_color_hex(0x9E9E9E);
     }

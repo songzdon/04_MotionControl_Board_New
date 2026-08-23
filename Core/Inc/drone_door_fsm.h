@@ -7,11 +7,12 @@ extern "C" {
 
 #include <stdint.h>
 #include <stdbool.h>
-#include "motor_control.h"
-#include "motion_alg.h"
-#include "sensor_detect.h"
+
+/* 状态机核心定义（状态/事件枚举、上下文、事件分发） */
+#include "fsm_core.h"
+/* 外部交互类型（CAN 报文 / 传感器事件） */
 #include "can_comm.h"
-#include "key.h"
+#include "sensor_detect.h"
 
 /* ====================== 硬件电机编号宏 ====================== */
 #define AXIS_HOME_MOTOR         1U    // M1：归中丝杠电机
@@ -44,55 +45,6 @@ extern "C" {
 #define DEBUG_ACCEL_MIN         50U
 #define DEBUG_ACCEL_MAX         1000U
 
-/* ====================== 系统状态枚举 ====================== */
-typedef enum {
-    SYS_STATE_IDLE = 0,           // 闲时状态
-    SYS_STATE_DOOR_OPEN,         // 开舱状态
-    SYS_STATE_HOME_RETURN,       // 归中状态
-    SYS_STATE_DOOR_CLOSE,        // 关舱状态
-    SYS_STATE_FAULT,             // 故障状态
-    SYS_STATE_DEBUG              // 单电机手动调试状态
-} SystemState_t;
-
-/* ====================== 状态转换原因枚举 ====================== */
-typedef enum {
-    TRANS_REASON_NONE = 0,        // 无触发原因
-    TRANS_REASON_CMD,            // CAN/串口指令触发
-    TRANS_REASON_SENSOR,         // 限位/碰撞传感器触发
-    TRANS_REASON_FAULT,          // 故障自动跳转
-    TRANS_REASON_E_STOP,         // 急停触发
-    TRANS_REASON_COMPLETE,       // 运动任务完成
-    TRANS_REASON_DEBUG,          // 进入手动调试模式
-    TRANS_REASON_KEY_LOCAL       // 本地按键触发
-} TransitionReason_t;
-
-/* ====================== 归中模式枚举 ====================== */
-typedef enum {
-    HOME_MODE_NORMAL = 0,        // 自动业务归中
-    HOME_MODE_MANUAL             // 手动调试归中
-} HomeMode_t;
-
-/* ====================== 门控制模式枚举 ====================== */
-typedef enum {
-    DOOR_MODE_NORMAL = 0,        // 正常自动开关舱
-    DOOR_MODE_EMERGENCY          // 紧急手动开关舱
-} DoorMode_t;
-
-/* ====================== 无人机舱内状态枚举 ====================== */
-typedef enum {
-    DRONE_NONE = 0,              // 舱内无无人机
-    DRONE_PRESENT,               // 无人机停留在舱内
-    DRONE_DEPARTING,             // 无人机正在离舱起飞
-    DRONE_RETURNING              // 无人机降落返航
-} DroneStatus_t;
-
-/* ====================== 整机业务流程枚举 ====================== */
-typedef enum {
-    FLOW_TYPE_NONE = 0,        // 无业务流程，空闲待机
-    FLOW_TYPE_LANDING,         // 降落流程：开舱→上位归中指令→归中往返→等待归中确认→关舱
-    FLOW_TYPE_TAKEOFF          // 起飞流程：开舱→等待上位飞机出舱指令→关舱
-} FlowType_t;
-
 /* ====================== 故障代码定义（与CAN_FAULT映射对齐） ====================== */
 #define FAULT_CODE_NONE             0x0000U
 #define FAULT_CODE_COLLISION        CAN_FAULT_DOOR1
@@ -106,65 +58,8 @@ typedef enum {
 #define FAULT_CODE_COMM_ERROR       0x0013U
 #define FAULT_CODE_WATCHDOG_RESET   0x0014U // 程序跑飞看门狗故障
 #define FAULT_CODE_MOTOR_ALARM      0x0015U // 电机报警触发故障
-/* ====================== 状态机全局上下文结构体 ====================== */
-typedef struct {
-    // 基础状态流转信息
-    SystemState_t current_state;     // 当前运行状态
-    SystemState_t previous_state;     // 上一状态
-    TransitionReason_t trans_reason; // 本次状态切换触发原因
-    uint32_t state_enter_time;       // 进入当前状态时间戳ms
-    uint32_t state_timeout;          // 当前状态超时阈值ms
-    uint32_t wdg_tick;               // 软件看门狗计时
-
-    // 业务流程控制
-    FlowType_t flow_type;            // 当前起降业务流程
-    bool wait_home_ack;              // 归中完成上位确认等待锁
-    bool wait_takeoff_ack;           // 起飞出舱关舱指令等待锁
-
-    // 归中机构M1参数
-    HomeMode_t home_mode;
-    int64_t m1_hw_pos;               // M1归中轴实时硬件脉冲坐标
-
-    // 双舱门M2/M3对称运动参数
-    DoorMode_t door_mode;
-    uint32_t door_target_pos;
-    int64_t m2_hw_pos;               // M2左舱门实时脉冲
-    int64_t m3_hw_pos;               // M3右舱门实时脉冲
-    bool door_opened;
-    bool door_closed;
-    bool home_centering_failed;   // 归中失败标志（右限位触发）
-    uint16_t home_target_mm;
-    uint16_t door_open_pos_mm;    // 开门到位位置 (mm)
-
-    // 用户可配置运动参数（由UI设置，Save写入，EEPROM持久化）
-    uint16_t user_door_open_speed_pps;    // 开门速度 (PPS)
-    uint16_t user_door_close_speed_pps;   // 关门速度 (PPS)
-    uint16_t user_door_accel_pps_s;       // 加减速度 (PPS/s)
-    uint16_t center_push_speed_pps;       // 归中推出速度 (PPS)
-    uint16_t home_search_speed_pps;       // 归中回零速度 (PPS)
-    uint8_t center_direction;             // 归中推出方向 (0=反向推出, 1=正向推出)
-    uint16_t motor_max_speed[3];          // 各轴最大速度限制 (PPS)
-
-    // 无人机舱内状态
-    DroneStatus_t drone_status;
-
-    // 故障信息
-    uint16_t fault_code;
-    uint32_t fault_occur_tick;
-    bool fault_cleared;
-
-    // 单电机调试参数
-    uint8_t debug_motor;
-    uint16_t debug_speed;
-    uint32_t debug_distance;
-    uint16_t debug_acceleration;
-
-    // 全局运动与安全标志
-    bool is_moving;                 // 任意电机正在运动总标志
-    bool collision_detected;        // 碰撞传感器触发标志
-    bool emergency_stop_active;     // 急停激活标志
-    bool local_key_debug_trig;      // 本地按键进入调试触发标记
-} FSM_Context_t;
+/* ====================== 状态机核心上下文 ====================== */
+/* FSM_Context_t / SystemState_t / FsmEvent_t 等定义见 fsm_core.h */
 
 /* ====================== 对外函数声明 ====================== */
 /**

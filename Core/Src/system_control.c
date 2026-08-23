@@ -26,9 +26,12 @@ static void PrintCurrentPrompt(void)
         case SYS_STATE_IDLE:        printf("IDLE> ");  break;
         case SYS_STATE_DEBUG:       printf("DEBUG> "); break;
         case SYS_STATE_FAULT:       printf("FAULT> "); break;
-        case SYS_STATE_DOOR_OPEN:
-        case SYS_STATE_HOME_RETURN:
-        case SYS_STATE_DOOR_CLOSE:  printf("FSM> ");   break;
+        case SYS_STATE_DOOR_OPENING:
+        case SYS_STATE_DOOR_OPEN_WAIT:
+        case SYS_STATE_HOME_CENTERING:
+        case SYS_STATE_HOME_ACK_WAIT:
+        case SYS_STATE_HOME_FAILED_WAIT:
+        case SYS_STATE_DOOR_CLOSING: printf("FSM> "); break;
         default:                    printf("> ");
     }
 }
@@ -93,34 +96,11 @@ void CAN_ProcessIncomingMessages(void)
     {
         if (message.id == 0) continue;
 
-        // 仅处理命令类型消息
         if (message.type == CAN_MSG_TYPE_COMMAND)
         {
-            // 组合命令码（高8位 + 低8位）
-            uint16_t can_cmd_code = (message.data[0] << 8) | message.data[1];
-            const char* cmd_str = CAN_CodeToStr(can_cmd_code);
-
-            if (cmd_str == NULL)
-            {
-                printf("CAN unknown cmd code: 0x%04X\r\n", can_cmd_code);
-                continue;
-            }
-
-            // 判断是否为内部流程命令
-            bool is_internal_cmd = (strcmp(cmd_str, "home_ack") == 0) ||
-                                   (strcmp(cmd_str, "takeoff_ack") == 0);
-
-            if (is_internal_cmd)
-            {
-                // 内部命令直接发给状态机
-                DroneDoorFSM_HandleCommand(cmd_str);
-                printf("CAN internal cmd: %s\r\n", cmd_str);
-            }
-            else
-            {
-                // 普通顶层命令走统一命令解析执行路径
-                ProcessSystemCommand(cmd_str);
-            }
+            /* 命令+事件分离：CAN 命令统一由状态机门面分发为事件（含 flow 参数），
+               不再转字符串走命令表，消除两套解析路径 */
+            DroneDoorFSM_HandleCANMessage(&message);
         }
         else if (message.type == CAN_MSG_TYPE_QUERY)
         {
@@ -128,15 +108,17 @@ void CAN_ProcessIncomingMessages(void)
         }
         else
         {
-            // 其他类型消息可忽略或处理
+            /* 其他类型消息可忽略或处理 */
         }
     }
 }
 
+#if SYS_DEBUG_ENABLE
 static uint16_t test_pps = 200;
 static bool motor_is_running = false;
 static bool motor_direction = false;
 static uint8_t motor_idx = 1;
+#endif
 #define FONT_SIZE       24
 #define LCD_DISP_X1     80    // 第一行 X（根据字符串长度估算居中）
 #define LCD_DISP_Y1     100   // 第一行 Y（上下居中）

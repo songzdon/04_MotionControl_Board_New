@@ -173,7 +173,6 @@ void SafetyLight_Update(void)
 {
     static uint32_t buzzer_tick = 0;
     static bool buzzer_on = false;
-    static bool fault_active_last = false;
     uint32_t now = HAL_GetTick();
     SystemState_t state = DroneDoorFSM_GetCurrentState();
     bool fault_active = DroneDoorFSM_CheckEmergencyStop() || (state == SYS_STATE_FAULT);
@@ -192,7 +191,10 @@ void SafetyLight_Update(void)
         HAL_GPIO_WritePin(SAFETY_YELLOW_GPIO_Port, SAFETY_YELLOW_Pin, GPIO_PIN_SET);
         HAL_GPIO_WritePin(SAFETY_RED_GPIO_Port, SAFETY_RED_Pin, GPIO_PIN_RESET);
     }
-    else if (state == SYS_STATE_DOOR_OPEN || state == SYS_STATE_HOME_RETURN || state == SYS_STATE_DOOR_CLOSE) {
+    else if (state == SYS_STATE_DOOR_OPENING || state == SYS_STATE_DOOR_OPEN_WAIT ||
+             state == SYS_STATE_HOME_CENTERING || state == SYS_STATE_HOME_ACK_WAIT ||
+             state == SYS_STATE_HOME_FAILED_WAIT || state == SYS_STATE_DOOR_CLOSING ||
+             state == SYS_STATE_DEBUG) {
         HAL_GPIO_WritePin(SAFETY_GREEN_GPIO_Port, SAFETY_GREEN_Pin, GPIO_PIN_SET);
         HAL_GPIO_WritePin(SAFETY_YELLOW_GPIO_Port, SAFETY_YELLOW_Pin, GPIO_PIN_RESET);
         HAL_GPIO_WritePin(SAFETY_RED_GPIO_Port, SAFETY_RED_Pin, GPIO_PIN_SET);
@@ -201,6 +203,19 @@ void SafetyLight_Update(void)
         HAL_GPIO_WritePin(SAFETY_GREEN_GPIO_Port, SAFETY_GREEN_Pin, GPIO_PIN_SET);
         HAL_GPIO_WritePin(SAFETY_YELLOW_GPIO_Port, SAFETY_YELLOW_Pin, GPIO_PIN_SET);
         HAL_GPIO_WritePin(SAFETY_RED_GPIO_Port, SAFETY_RED_Pin, GPIO_PIN_SET);
+    }
+
+    /* 蜂鸣器：故障/急停时 250ms 间歇鸣叫（PD7 高电平触发） */
+    if (fault_active) {
+        if (now - buzzer_tick >= 250) {
+            buzzer_tick = now;
+            buzzer_on = !buzzer_on;
+            HAL_GPIO_WritePin(SAFETY_BUZZER_GPIO_Port, SAFETY_BUZZER_Pin,
+                              buzzer_on ? GPIO_PIN_SET : GPIO_PIN_RESET);
+        }
+    } else {
+        buzzer_on = false;
+        HAL_GPIO_WritePin(SAFETY_BUZZER_GPIO_Port, SAFETY_BUZZER_Pin, GPIO_PIN_RESET);
     }
 }
 

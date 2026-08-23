@@ -26,3 +26,12 @@ const CmdEntry_t* Cmd_FindEntry(const char *name)
     }
     return NULL;
 }
+
+const CmdEntry_t* Cmd_FindEntryByCode(uint16_t code)
+{
+    for (int i = 0; i < g_cmd_table_size; i++) {
+        if (g_cmd_table[i].cmd_code == code)
+            return &g_cmd_table[i];
+    }
+    return NULL;
+}

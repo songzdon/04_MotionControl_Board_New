@@ -1,0 +1,301 @@
+/* USER CODE BEGIN Header */
+/**
+  ******************************************************************************
+  * @file    fsm_states.c
+  * @brief   状态机 - 各状态 Enter/Exit/Process 实现
+  *
+  *          设计要点：
+  *          - 运动动作在 Enter 中启动，Process 只做"完成/失败检测"并投递内部事件
+  *          - 状态行为由状态本身表达，不再使用 door_opened/is_moving 等标志
+  *          - 超时仅运动动作状态启用（Enter 中设置 state_timeout）
+  ******************************************************************************
+  */
+/* USER CODE END Header */
+
+/* Includes ------------------------------------------------------------------*/
+#include "fsm_core.h"
+#include "fsm_states.h"
+#include "motion_alg.h"
+#include "sensor_detect.h"
+#include "can_comm.h"
+#include "log_system.h"
+#include <stdio.h>
+
+/* USER CODE BEGIN 0 */
+
+/* 硬件轴号（与 CAN 协议/上位机一致） */
+#define AXIS_HOME_MOTOR       1U    /* M1：归中丝杠电机 */
+#define AXIS_DOOR_LEFT_MOTOR  2U    /* M2：左舱门电机 */
+#define AXIS_DOOR_RIGHT_MOTOR 3U    /* M3：右舱门电机 */
+
+/* 运动超时 (ms) */
+#define FSM_MOVE_TIMEOUT_MS   60000U
+
+/* 硬件轴号 → 算法轴号(0-2) */
+#define HW_TO_ALG(hw)         ((hw) - 1U)
+/* 毫米转脉冲（hw=硬件轴号 1/2/3） */
+#define MM_TO_PULSE(hw, mm)   Alg_MmToPulse((hw), (uint32_t)(mm))
+
+/* 判断硬件轴是否运动完成 */
+#define AXIS_DONE(hw)         (Alg_GetState(HW_TO_ALG(hw)) == ALG_STATE_IDLE)
+
+/* USER CODE END 0 */
+
+/* Private variables ---------------------------------------------------------*/
+/* USER CODE BEGIN PV */
+
+/* USER CODE END PV */
+
+/* Private function prototypes -----------------------------------------------*/
+/* USER CODE BEGIN PFP */
+static void FSM_StartDoorOpen(void);
+static void FSM_StartDoorClose(void);
+static void FSM_CompleteDoorMotion(uint8_t close_not_open);
+
+/* USER CODE END PFP */
+
+/* ===================== IDLE ===================== */
+void FSM_Idle_Enter(void)
+{
+    FSM_Context_t* c = FSM_GetContext();
+    LOG_FSM("State: %s -> IDLE",
+            FSM_StateToString(c->previous_state));
+    c->flow_type = FLOW_TYPE_NONE;
+}
+void FSM_Idle_Exit(void)
+{
+    LOG_FSM_DBG("IDLE exit");
+}
+void FSM_Idle_Process(void)
+{
+    /* 空闲无动作 */
+}
+
+/* ===================== DOOR_OPENING ===================== */
+static void FSM_StartDoorOpen(void)
+{
+    FSM_Context_t* c = FSM_GetContext();
+    int64_t targets[3] = {0};
+    targets[HW_TO_ALG(AXIS_DOOR_LEFT_MOTOR)]  = MM_TO_PULSE(AXIS_DOOR_LEFT_MOTOR,  c->door_open_pos_mm);
+    targets[HW_TO_ALG(AXIS_DOOR_RIGHT_MOTOR)] = MM_TO_PULSE(AXIS_DOOR_RIGHT_MOTOR, c->door_open_pos_mm);
+    Alg_SyncMove(targets, c->user_door_open_speed_pps,
+                 c->user_door_accel_pps_s, c->user_door_accel_pps_s);
+    Log_MotionStart(AXIS_DOOR_LEFT_MOTOR, "OPEN", c->user_door_open_speed_pps, targets[HW_TO_ALG(AXIS_DOOR_LEFT_MOTOR)]);
+    Log_MotionStart(AXIS_DOOR_RIGHT_MOTOR, "OPEN", c->user_door_open_speed_pps, targets[HW_TO_ALG(AXIS_DOOR_RIGHT_MOTOR)]);
+}
+
+void FSM_DoorOpening_Enter(void)
+{
+    FSM_Context_t* c = FSM_GetContext();
+    c->state_timeout = FSM_MOVE_TIMEOUT_MS;
+    LOG_FSM("State: %s -> DOOR_OPENING, flow=%s",
+            FSM_StateToString(c->previous_state),
+            (c->flow_type == FLOW_TYPE_LANDING) ? "LANDING" :
+            (c->flow_type == FLOW_TYPE_TAKEOFF) ? "TAKEOFF" : "UNKNOWN");
+    FSM_StartDoorOpen();
+}
+void FSM_DoorOpening_Exit(void)
+{
+    Alg_StopAll(false);
+    LOG_FSM_DBG("DOOR_OPENING exit (stop motors)");
+}
+void FSM_DoorOpening_Process(void)
+{
+    /* 完成判定：位置到位或门到位传感器触发（任一扇） */
+    bool pos_done    = AXIS_DONE(AXIS_DOOR_LEFT_MOTOR) && AXIS_DONE(AXIS_DOOR_RIGHT_MOTOR);
+    bool sensor_done = SensorDetect_IsDoorOpen(1) || SensorDetect_IsDoorOpen(2);
+    if (pos_done || sensor_done) {
+        FSM_CompleteDoorMotion(0);
+        FSM_DispatchEvent(EVT_MOTION_COMPLETE, (FsmEventParam_t){0});
+    }
+}
+
+/* ===================== DOOR_OPEN_WAIT ===================== */
+void FSM_DoorOpenWait_Enter(void)
+{
+    FSM_Context_t* c = FSM_GetContext();
+    c->state_timeout = 0;   /* 等待状态不限时，由上位机主导 */
+    LOG_FSM("State: %s -> DOOR_OPEN_WAIT, flow=%s",
+            FSM_StateToString(c->previous_state),
+            (c->flow_type == FLOW_TYPE_LANDING) ? "LANDING (wait home cmd)" :
+            (c->flow_type == FLOW_TYPE_TAKEOFF) ? "TAKEOFF (wait ack)" : "UNKNOWN");
+}
+void FSM_DoorOpenWait_Exit(void)
+{
+    LOG_FSM_DBG("DOOR_OPEN_WAIT exit");
+}
+void FSM_DoorOpenWait_Process(void)
+{
+    /* 纯等待，无周期动作 */
+}
+
+/* ===================== HOME_CENTERING ===================== */
+void FSM_HomeCentering_Enter(void)
+{
+    FSM_Context_t* c = FSM_GetContext();
+    c->state_timeout = FSM_MOVE_TIMEOUT_MS;
+    LOG_FSM("State: %s -> HOME_CENTERING",
+            FSM_StateToString(c->previous_state));
+    Alg_Action_Center(c->home_target_mm);
+    Log_MotionStart(AXIS_HOME_MOTOR, "HOME", c->home_search_speed_pps,
+                    MM_TO_PULSE(AXIS_HOME_MOTOR, c->home_target_mm));
+}
+void FSM_HomeCentering_Exit(void)
+{
+    Alg_StopAll(false);
+    LOG_FSM_DBG("HOME_CENTERING exit (stop motors)");
+}
+void FSM_HomeCentering_Process(void)
+{
+    /* 归中失败：右限位触发（非报警/急停），等待上位机重试 */
+    if (Alg_IsHomeRightLimitHit()) {
+        Alg_ClearHomeRightLimitFlag();
+        LOG_FSM("HOME_CENTERING: M1 home right limit hit, waiting for retry");
+        FSM_ChangeState(SYS_STATE_HOME_FAILED_WAIT);
+        return;
+    }
+    /* 归中完成 */
+    if (AXIS_DONE(AXIS_HOME_MOTOR)) {
+        FSM_DispatchEvent(EVT_MOTION_COMPLETE, (FsmEventParam_t){0});
+    }
+}
+
+/* ===================== HOME_ACK_WAIT ===================== */
+void FSM_HomeAckWait_Enter(void)
+{
+    FSM_Context_t* c = FSM_GetContext();
+    c->state_timeout = 0;   /* 等待上位机 home_ack，不限时 */
+    LOG_FSM("State: %s -> HOME_ACK_WAIT (wait home_ack)",
+            FSM_StateToString(c->previous_state));
+}
+void FSM_HomeAckWait_Exit(void)
+{
+    LOG_FSM_DBG("HOME_ACK_WAIT exit");
+}
+void FSM_HomeAckWait_Process(void)
+{
+    /* 纯等待 */
+}
+
+/* ===================== HOME_FAILED_WAIT ===================== */
+void FSM_HomeFailedWait_Enter(void)
+{
+    FSM_Context_t* c = FSM_GetContext();
+    c->state_timeout = 0;   /* 等待上位机处理，不限时 */
+    LOG_FSM("State: %s -> HOME_FAILED_WAIT (wait host retry)",
+            FSM_StateToString(c->previous_state));
+}
+void FSM_HomeFailedWait_Exit(void)
+{
+    LOG_FSM_DBG("HOME_FAILED_WAIT exit");
+}
+void FSM_HomeFailedWait_Process(void)
+{
+    /* 纯等待（重试由 EVT_HOME_CMD，关舱由 EVT_CLOSE） */
+}
+
+/* ===================== DOOR_CLOSING ===================== */
+static void FSM_StartDoorClose(void)
+{
+    FSM_Context_t* c = FSM_GetContext();
+    int64_t targets[3] = {0};   /* 关门目标 = 0 */
+    Alg_SyncMove(targets, c->user_door_close_speed_pps,
+                 c->user_door_accel_pps_s, c->user_door_accel_pps_s);
+    Log_MotionStart(AXIS_DOOR_LEFT_MOTOR, "CLOSE", c->user_door_close_speed_pps, 0);
+    Log_MotionStart(AXIS_DOOR_RIGHT_MOTOR, "CLOSE", c->user_door_close_speed_pps, 0);
+}
+
+void FSM_DoorClosing_Enter(void)
+{
+    FSM_Context_t* c = FSM_GetContext();
+    c->state_timeout = FSM_MOVE_TIMEOUT_MS;
+    LOG_FSM("State: %s -> DOOR_CLOSING",
+            FSM_StateToString(c->previous_state));
+    FSM_StartDoorClose();
+}
+void FSM_DoorClosing_Exit(void)
+{
+    Alg_StopAll(false);
+    LOG_FSM_DBG("DOOR_CLOSING exit (stop motors)");
+}
+void FSM_DoorClosing_Process(void)
+{
+    bool pos_done    = AXIS_DONE(AXIS_DOOR_LEFT_MOTOR) && AXIS_DONE(AXIS_DOOR_RIGHT_MOTOR);
+    bool sensor_done = SensorDetect_IsDoorClamped(1) || SensorDetect_IsDoorClamped(2);
+    if (pos_done || sensor_done) {
+        FSM_CompleteDoorMotion(1);
+        FSM_DispatchEvent(EVT_MOTION_COMPLETE, (FsmEventParam_t){0});
+    }
+}
+
+/* ===================== FAULT ===================== */
+void FSM_Fault_Enter(void)
+{
+    FSM_Context_t* c = FSM_GetContext();
+    LOG_FSM("State: %s -> FAULT, code=0x%04X",
+            FSM_StateToString(c->previous_state), c->fault_code);
+    Log_FaultTrigger(c->fault_code, "State Transition", "Entered fault state");
+    Alg_StopAll(true);                     /* 停机保持使能锁轴 */
+    if (c->fault_code != 0) {
+        CAN_Comm_ReportFault((uint8_t)c->fault_code);
+    }
+}
+void FSM_Fault_Exit(void)
+{
+    LOG_FSM_DBG("FAULT exit");
+}
+void FSM_Fault_Process(void)
+{
+    FSM_Context_t* c = FSM_GetContext();
+    /* 防御：故障码已清（如急停释放路径）则回 IDLE */
+    if (c->fault_code == 0) {
+        FSM_ChangeState(SYS_STATE_IDLE);
+    }
+}
+
+/* ===================== DEBUG ===================== */
+void FSM_Debug_Enter(void)
+{
+    FSM_Context_t* c = FSM_GetContext();
+    c->state_timeout = 0;
+    LOG_FSM("State: %s -> DEBUG (manual)",
+            FSM_StateToString(c->previous_state));
+}
+void FSM_Debug_Exit(void)
+{
+    Alg_StopAll(true);
+    LOG_FSM_DBG("DEBUG exit (stop motors)");
+}
+void FSM_Debug_Process(void)
+{
+    FSM_Context_t* c = FSM_GetContext();
+    /* 调试运动完成检测 */
+    if (c->debug_motor >= 1 && c->debug_motor <= 3 && AXIS_DONE(c->debug_motor)) {
+        /* 运动已完成（动作由旁路命令发起） */
+    }
+}
+
+/* ===================== 门运动完成公共处理 ===================== */
+/**
+ * @brief 门同步运动完成：强制修正位置 + 传感器上报
+ * @param close_not_open 1=关舱完成, 0=开舱完成
+ */
+static void FSM_CompleteDoorMotion(uint8_t close_not_open)
+{
+    FSM_Context_t* c = FSM_GetContext();
+    uint8_t axis_mask = (1U << HW_TO_ALG(AXIS_DOOR_LEFT_MOTOR)) |
+                        (1U << HW_TO_ALG(AXIS_DOOR_RIGHT_MOTOR));
+    int64_t targets[3] = {0};
+    if (close_not_open) {
+        targets[HW_TO_ALG(AXIS_DOOR_LEFT_MOTOR)]  = 0;
+        targets[HW_TO_ALG(AXIS_DOOR_RIGHT_MOTOR)] = 0;
+    } else {
+        targets[HW_TO_ALG(AXIS_DOOR_LEFT_MOTOR)]  = MM_TO_PULSE(AXIS_DOOR_LEFT_MOTOR,  c->door_open_pos_mm);
+        targets[HW_TO_ALG(AXIS_DOOR_RIGHT_MOTOR)] = MM_TO_PULSE(AXIS_DOOR_RIGHT_MOTOR, c->door_open_pos_mm);
+    }
+    /* 传感器触发时以目标位置修正坐标 */
+    bool sensor_done = close_not_open
+                     ? (SensorDetect_IsDoorClamped(1) || SensorDetect_IsDoorClamped(2))
+                     : (SensorDetect_IsDoorOpen(1)    || SensorDetect_IsDoorOpen(2));
+    Alg_ForceCompleteSync(axis_mask, targets, sensor_done);
+}
