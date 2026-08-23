@@ -222,13 +222,13 @@ static void page_create(PageBase_t *self)
     lv_obj_set_style_text_color(p->hint_next, COLOR_BLUE, 0);
     lv_obj_set_style_text_font(p->hint_next, UI_FONT_TINY, 0);
 
-    /* 底部提示栏 */
+    /* 底部提示栏（简化标签，保证 480 宽内完整显示） */
     lv_obj_t *hint = UI_HintBarCreate(page);
-    UI_HintLabelCreate(hint, "KEY0:Switch");
+    UI_HintLabelCreate(hint, "KEY0:Page");
     UI_HintLabelCreate(hint, "KEY1:Flow");
     UI_HintLabelCreate(hint, "KEY2:Next");
     UI_HintLabelCreate(hint, "KEY3:---");
-    UI_HintLabelCreate(hint, "KEY4:Refresh");
+    UI_HintLabelCreate(hint, "KEY4:Refr");
 
     lv_obj_add_flag(page, LV_OBJ_FLAG_HIDDEN);
 }

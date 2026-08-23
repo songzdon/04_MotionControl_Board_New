@@ -2,9 +2,7 @@
 #include "ui/theme.h"
 #include "ui/page_main.h"
 #include "ui/page_param.h"
-#include "ui/page_fault.h"
-#include "ui/page_gpio_in.h"
-#include "ui/page_gpio_out.h"
+#include "ui/page_gpio.h"
 #include "ui/page_flow.h"
 #include "drone_door_fsm.h"
 #include <string.h>
@@ -143,9 +141,7 @@ void App_Init(void)
     /* 各页面自注册 */
     PageMain_Register();
     PageParam_Register();
-    PageFault_Register();
-    PageGpioIn_Register();
-    PageGpioOut_Register();
+    PageGpio_Register();
     PageFlow_Register();
 
     /* 一次性构建所有页面对象树 */

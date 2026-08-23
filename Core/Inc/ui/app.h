@@ -27,10 +27,8 @@ typedef uint8_t AppPageId_t;
 enum {
     APP_PAGE_HOME = 0,      /* 主监控 */
     APP_PAGE_PARAM,         /* 参数调整 */
-    APP_PAGE_FAULT,         /* 故障诊断 */
-    APP_PAGE_GPIO_IN,       /* GPIO 输入 */
-    APP_PAGE_GPIO_OUT,      /* GPIO 输出 */
-    APP_PAGE_FLOW,          /* 起降流程展示（新增） */
+    APP_PAGE_GPIO,          /* GPIO 监控（输入/输出按键切换） */
+    APP_PAGE_FLOW,          /* 起降流程展示 */
     APP_PAGE_COUNT
 };
 

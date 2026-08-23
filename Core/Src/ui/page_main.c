@@ -27,16 +27,16 @@ typedef struct {
 
 static MainPriv_t* priv_of(PageBase_t *self) { return (MainPriv_t*)self->priv; }
 
-/* ==================== 输入处理 ==================== */
+/* ==================== 输入处理（仅清除错误，无业务操作） ==================== */
 static bool page_input(PageBase_t *self, const InputEvent_t *evt)
 {
     (void)self;
-    if (evt->key_id == 1)       ProcessSystemCommand("open landing");   /* 默认降落流程开舱 */
-    else if (evt->key_id == 2)  ProcessSystemCommand("close");
-    else if (evt->key_id == 3)  ProcessSystemCommand("calib_home 1");   /* 固定回零 M1 */
-    else if (evt->key_id == 4)  ProcessSystemCommand("stop");
-    else                        return false;
-    return true;
+    if (evt->key_id == 1) {
+        DroneDoorFSM_ClearFault();
+        printf("Fault cleared\r\n");
+        return true;
+    }
+    return false;
 }
 
 /* ==================== 页面创建（保留现有浅色样式） ==================== */
@@ -171,13 +171,13 @@ static void page_create(PageBase_t *self)
         p->door_label[i] = UI_LabelCreate(c, t, COLOR_DARKGRAY);
     }
 
-    /* ---- 底部提示栏 ---- */
+    /* ---- 底部提示栏（仅清除错误） ---- */
     lv_obj_t *hint = UI_HintBarCreate(page);
-    UI_HintLabelCreate(hint, "KEY0:Switch");
-    UI_HintLabelCreate(hint, "KEY1:Open");
-    UI_HintLabelCreate(hint, "KEY2:Close");
-    UI_HintLabelCreate(hint, "KEY3:Home");
-    UI_HintLabelCreate(hint, "KEY4:Stop");
+    UI_HintLabelCreate(hint, "KEY0:Page");
+    UI_HintLabelCreate(hint, "KEY1:Clear");
+    UI_HintLabelCreate(hint, "KEY2:---");
+    UI_HintLabelCreate(hint, "KEY3:---");
+    UI_HintLabelCreate(hint, "KEY4:---");
 
     lv_obj_add_flag(page, LV_OBJ_FLAG_HIDDEN);
 }

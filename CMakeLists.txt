@@ -70,9 +70,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/ui_common.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/page_main.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/page_param.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/page_fault.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/page_gpio_in.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/page_gpio_out.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/page_gpio.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/page_flow.c
     ${LVGL_SOURCES}
 )
