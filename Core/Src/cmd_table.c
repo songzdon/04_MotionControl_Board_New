@@ -186,6 +186,28 @@ static void cmd_log(int argc, char **argv)
     printf("Unknown log subcommand: %s\r\n", argv[1]);
 }
 
+/* ===================== 流程事件触发命令（投递状态机事件） ===================== */
+static void cmd_home_cmd(int argc, char **argv)
+{
+    (void)argc; (void)argv;
+    FSM_DispatchEvent(EVT_HOME_CMD, (FsmEventParam_t){0});
+    printf("Home command event sent (LANDING only)\r\n");
+}
+
+static void cmd_home_ack(int argc, char **argv)
+{
+    (void)argc; (void)argv;
+    FSM_DispatchEvent(EVT_HOME_ACK, (FsmEventParam_t){0});
+    printf("Home ACK event sent\r\n");
+}
+
+static void cmd_takeoff_ack(int argc, char **argv)
+{
+    (void)argc; (void)argv;
+    FSM_DispatchEvent(EVT_TAKEOFF_ACK, (FsmEventParam_t){0});
+    printf("Takeoff ACK event sent (TAKEOFF only)\r\n");
+}
+
 /* ===================== 标定命令（旁路，参数化轴号） ===================== */
 static void cmd_calib_home(int argc, char **argv)
 {
@@ -320,6 +342,11 @@ const CmdEntry_t g_cmd_table[] = {
     { CMD_DEBUG,        "debug",     CMD_STATE_IDLE,   0, cmd_debug        },
     { CMD_EXIT_DEBUG,   "exit_debug",CMD_STATE_DEBUG,  0, cmd_exit_debug   },
     { CMD_LOG,          "log",       CMD_STATE_ALL,    0, cmd_log          },
+
+    /* ---- 流程事件触发命令（串口测试/调试） ---- */
+    { CMD_HOME_CMD,     "home",       CMD_STATE_DOOR_OPEN_WAIT, 0, cmd_home_cmd   },
+    { CMD_HOME_ACK,     "home_ack",   CMD_STATE_HOME_ACK_WAIT,  0, cmd_home_ack   },
+    { CMD_TAKEOFF_ACK,  "takeoff_ack",CMD_STATE_DOOR_OPEN_WAIT, 0, cmd_takeoff_ack},
 
     /* ---- 标定命令（旁路，参数化轴号） ---- */
     { CMD_CALIB_HOME,    "calib_home",    CMD_STATE_IDLE_DEBUG, 1, cmd_calib_home    },

@@ -61,6 +61,11 @@ typedef enum {
     CMD_EXIT_DEBUG,               /* exit_debug */
     CMD_LOG,                      /* log ... */
 
+    /* ---- 流程事件触发命令（串口测试/调试用，投递状态机事件） ---- */
+    CMD_HOME_CMD,                 /* home：上位归中指令(仅 LANDING 流程生效) */
+    CMD_HOME_ACK,                 /* home_ack：归中完成确认 */
+    CMD_TAKEOFF_ACK,              /* takeoff_ack：起飞出舱确认 */
+
     /* ---- 标定命令（旁路，参数化轴号） ---- */
     CMD_CALIB_HOME,               /* calib_home <axis> */
     CMD_CALIB_END,                /* calib_end <axis> */
