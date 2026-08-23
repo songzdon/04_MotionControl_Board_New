@@ -30,7 +30,7 @@ static const struct {
     GPIO_TypeDef* port;
     SensorType_t type;
 } ext_sensors[] = {
-    { SENSOR1_EXT_Pin, SENSOR1_EXT_GPIO_Port, SENSOR_TYPE_HOME_RIGHT_LIMIT }, // 归中右限位（始终启用）
+    { MOTOR1_RIGHT_LIMIT_Pin, MOTOR1_RIGHT_LIMIT_GPIO_Port, SENSOR_TYPE_HOME_RIGHT_LIMIT }, // M1 归中右限位（始终启用）
 #if EXT_SENSORS_ENABLED
     { SENSOR2_EXT_Pin, SENSOR2_EXT_GPIO_Port, SENSOR_TYPE_EXT2 },
     { SENSOR3_EXT_Pin, SENSOR3_EXT_GPIO_Port, SENSOR_TYPE_EXT3 },
@@ -794,7 +794,7 @@ static SensorType_t SensorDetect_GetSensorType(uint16_t GPIO_Pin)
     {
         return SENSOR_TYPE_DOOR2_OPEN;
     }
-    else if(GPIO_Pin == SENSOR_Z_HOME_Pin)
+    else if(GPIO_Pin == MOTOR1_HOME_SENSOR_Pin)
     {
         return SENSOR_TYPE_HOME_LIMIT;
     }
@@ -810,9 +810,9 @@ static SensorType_t SensorDetect_GetSensorType(uint16_t GPIO_Pin)
     {
         return SENSOR_TYPE_MOTOR3_ALARM;
     }
-    else if(GPIO_Pin == SENSOR1_EXT_Pin)
+    else if(GPIO_Pin == MOTOR1_RIGHT_LIMIT_Pin)
     {
-        return SENSOR_TYPE_HOME_RIGHT_LIMIT;   // PC9 复用为归中右限位
+        return SENSOR_TYPE_HOME_RIGHT_LIMIT;   // PE10 复用为 M1 归中右限位
     }
     else if(GPIO_Pin == SENSOR2_EXT_Pin)
     {
