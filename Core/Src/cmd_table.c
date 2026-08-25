@@ -17,6 +17,7 @@
 #include "cmd_defs.h"
 #include "fsm_core.h"
 #include "drone_door_fsm.h"
+#include "center_fsm.h"
 #include "motion_alg.h"
 #include "log_system.h"
 #include "param_storage.h"
@@ -86,17 +87,38 @@ static void cmd_close(int argc, char **argv)
 
 static void cmd_center(int argc, char **argv)
 {
-    if (argc < 2) {
-        printf("Usage: center <mm>\r\n");
+    /* 原点门禁：未回零拒绝归中 */
+    if (!CenterFSM_IsHomeValid()) {
+        printf("Center rejected: M1 not homed, run find_home first\r\n");
         return;
     }
-    uint16_t dist = (uint16_t)strtoul(argv[1], NULL, 10);
-    if (dist == 0 || dist > 200) {
-        printf("Distance range: 1~200 mm\r\n");
-        return;
+    /* 可选行程参数（mm）仅作安全上限软限位，不参与停机判据 */
+    uint32_t soft = 0;
+    if (argc >= 2) {
+        uint16_t mm = (uint16_t)strtoul(argv[1], NULL, 10);
+        if (mm == 0 || mm > 200) {
+            printf("Optional distance range (safety cap): 1~200 mm\r\n");
+            return;
+        }
+        soft = (uint32_t)Alg_MmToPulse(1, mm);
     }
-    Alg_Action_Center(dist);
-    printf("Center push %d mm started\r\n", dist);
+    CenterFSM_SetSoftLimitPulses(soft);
+    if (CenterFSM_Start(false)) {
+        printf("Center started (sensor-driven, soft limit=%lu pulses)\r\n", (unsigned long)soft);
+    }
+}
+
+static void cmd_find_home(int argc, char **argv)
+{
+    (void)argc; (void)argv;
+    CenterFSM_FindHome();
+}
+
+static void cmd_center_demo(int argc, char **argv)
+{
+    (void)argc; (void)argv;
+    printf("Center demo requested (virtual sensors, ensure nest is EMPTY)\r\n");
+    CenterFSM_DemoAutoHome();
 }
 
 static void cmd_stop(int argc, char **argv)
@@ -532,7 +554,9 @@ const CmdEntry_t g_cmd_table[] = {
                                      CMD_STATE_HOME_CENTERING | CMD_STATE_HOME_ACK_WAIT |
                                      CMD_STATE_HOME_FAILED_WAIT,
                                      0, cmd_close },
-    { CMD_CENTER,       "center",    CMD_STATE_IDLE_DEBUG, 1, cmd_center },
+    { CMD_CENTER,       "center",      CMD_STATE_IDLE_DEBUG, 0, cmd_center },
+    { CMD_FIND_HOME,    "find_home",   CMD_STATE_IDLE_DEBUG, 0, cmd_find_home },
+    { CMD_CENTER_DEMO,  "center_demo", CMD_STATE_IDLE_DEBUG, 0, cmd_center_demo },
     { CMD_STOP,         "stop",      CMD_STATE_ALL,    0, cmd_stop      },
 
     /* ---- 系统命令（旁路） ---- */

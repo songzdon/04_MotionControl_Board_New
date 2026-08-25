@@ -46,33 +46,10 @@ static MotionAlg_t motionAlg = {0};
 // static uint32_t motion_alg_timer_used = 0; // 用于避免未使用警告
 static uint32_t motion_alg_last_update = 0;
 
-/* 归中速度参数（由 Alg_SetCenterSpeeds 设置） */
-static uint16_t center_search_pps = 3000;   // 归中回零搜索速度 (PPS)
-static uint16_t center_push_pps = 3000;     // 归中推出速度 (PPS)
-static bool center_push_forward = false;    // 归中推出方向：false=反向推出(默认), true=正向推出
-
 /* 各轴最大速度限制（由 Alg_SetAxisMaxSpeed 设置，从EEPROM系统参数加载） */
 static uint32_t axis_max_pps[3] = {5000, 5000, 5000};
 
-// 脚本执行上下文（用于非阻塞动作序列）
-typedef enum {
-    SCRIPT_IDLE = 0,
-    SCRIPT_CENTER_HOMING,    // 归中回零中
-    SCRIPT_CENTER_MOVING     // 归中推出中
-} ScriptState_t;
-
-typedef struct {
-    ScriptState_t state;
-    uint8_t axis;
-    uint16_t target_mm;
-    int64_t target_pulse;
-    uint32_t start_time;
-} ScriptContext_t;
-
-static ScriptContext_t g_script = {0};
-
 /* 限位保护状态（上一周期限位电平，用于上升沿检测） */
-static bool home_right_limit_failure = false;  // 归中右限位触发（归中失败）标志
 static bool prev_door1_limit = false;          // 门1上一周期限位状态
 static bool prev_door2_limit = false;          // 门2上一周期限位状态
 static bool prev_home_right = false;           // 归中右限位上一周期状态
@@ -286,11 +263,9 @@ static void Alg_LimitProtect(void)
     if (m1_moving && home_right_edge)
     {
         Alg_StopAxis(0);
-        home_right_limit_failure = true;
         printf("Limit: M1 right limit hit, home centering FAILED (normal stop)\r\n");
     }
-    else if (m1_moving && home_left_edge && motionAlg.axis[0].state != ALG_STATE_HOME_SEARCH
-             && g_script.state != SCRIPT_CENTER_MOVING)  // 推出阶段远离左限位，左限位触发视为干扰/残留，忽略
+    else if (m1_moving && home_left_edge && motionAlg.axis[0].state != ALG_STATE_HOME_SEARCH)
     {
         Alg_StopAxis(0);
         printf("Limit: M1 left limit hit (normal stop)\r\n");
@@ -427,66 +402,6 @@ void Alg_MotionTask(void)
                 }
                 motionAlg.sync_active = false;
                 printf("Sync move completed\r\n");
-            }
-        }
-
-        // 处理归中脚本（回零→推出到目标位置）
-        if (g_script.state == SCRIPT_CENTER_HOMING)
-        {
-            uint8_t axis = g_script.axis;
-            if (motionAlg.axis[axis].state == ALG_STATE_IDLE)
-            {
-                if (home_right_limit_failure)
-                {
-                    // 回零期间碰到右限位 → 归中失败
-                    g_script.state = SCRIPT_IDLE;
-                    printf("Center script: FAILED, M1 right limit hit during homing\r\n");
-                }
-                else
-                {
-                    // 回零完成，开始推出到目标位置
-                    g_script.state = SCRIPT_CENTER_MOVING;
-                    g_script.target_pulse = Alg_MmToPulse(axis + 1, g_script.target_mm);
-                    printf("Center script: homing done, moving to %ld pulses (target=%dmm)\r\n",
-                           (long)g_script.target_pulse, g_script.target_mm);
-
-                    // 推出方向由 center_push_forward 决定：
-                    //   false=反向推出（默认，回零撞左限位后回推到中心）
-                    //   true =正向推出（与回零搜索同向推出）
-                    int64_t target = g_script.target_pulse;
-                    if (!center_push_forward) target = -target;
-                    if (target != 0)
-                    {
-                        Alg_MoveAbs(axis, target, center_push_pps, 2000, 2000);
-                    }
-                    else
-                    {
-                        printf("Center script: target is zero, skip move\r\n");
-                        g_script.state = SCRIPT_IDLE;
-                    }
-                }
-            }
-            else if (motionAlg.axis[axis].state == ALG_STATE_ERROR)
-            {
-                printf("Center script: axis %d error during homing!\r\n", axis + 1);
-                g_script.state = SCRIPT_IDLE;
-            }
-        }
-        else if (g_script.state == SCRIPT_CENTER_MOVING)
-        {
-            uint8_t axis = g_script.axis;
-            if (motionAlg.axis[axis].state == ALG_STATE_IDLE)
-            {
-                g_script.state = SCRIPT_IDLE;
-                if (home_right_limit_failure)
-                    printf("Center script: FAILED, M1 right limit hit during move\r\n");
-                else
-                    printf("Center script: move to %dmm completed\r\n", g_script.target_mm);
-            }
-            else if (motionAlg.axis[axis].state == ALG_STATE_ERROR)
-            {
-                printf("Center script: axis %d error during move!\r\n", axis + 1);
-                g_script.state = SCRIPT_IDLE;
             }
         }
 
@@ -1156,7 +1071,6 @@ void Alg_StopAll(bool emergency)
 
     // 停止并重置所有进行中的脚本：否则下一个 10ms 周期脚本会误判轴已完成
     // （轴被置 IDLE），从而重新启动电机，导致"按停止却停不下来"。
-    g_script.state = SCRIPT_IDLE;
     g_door_home.stage = DOOR_HOME_STAGE_IDLE;
     for (uint8_t a = 0; a < 3; a++) {
         g_calib[a].stage = CALIB_IDLE;
@@ -1164,24 +1078,6 @@ void Alg_StopAll(bool emergency)
     g_calib_active = 0;
     
     printf("All motion stopped. Emergency: %s\r\n", emergency ? "YES" : "NO");
-}
-
-/**
- * @brief  查询归中右限位触发标志（归中失败）
- * @retval true: 已触发, false: 未触发
- */
-bool Alg_IsHomeRightLimitHit(void)
-{
-    return home_right_limit_failure;
-}
-
-/**
- * @brief  清除归中右限位触发标志
- * @retval None
- */
-void Alg_ClearHomeRightLimitFlag(void)
-{
-    home_right_limit_failure = false;
 }
 
 /**
@@ -1401,63 +1297,6 @@ void Alg_UpdatePosition(uint8_t axis, bool direction)
             p->state = ALG_STATE_IDLE;
         }
     }
-}
-
-void Alg_Action_Center(uint16_t dist_mm)
-{
-    const uint8_t axis = 0;  // 归中电机固定 M1(axis0)，不做轴选择
-
-    // 如果已有脚本在运行，先强制终止
-    if (g_script.state != SCRIPT_IDLE) {
-        printf("Script busy, stopping previous.\r\n");
-        Alg_StopAll(true);
-        g_script.state = SCRIPT_IDLE;
-        HAL_Delay(10);
-    }
-
-    // 检查当前轴状态
-    if (Alg_GetState(axis) != ALG_STATE_IDLE) {
-        printf("Axis %d busy, stopping.\r\n", axis);
-        Alg_StopAll(false);
-        HAL_Delay(50);
-    }
-
-    // 填充上下文，启动回零
-    g_script.state = SCRIPT_CENTER_HOMING;
-    g_script.axis = axis;
-    g_script.target_mm = dist_mm;
-    g_script.start_time = HAL_GetTick();
-
-    printf("Center script started: Homing axis %d...\r\n", axis);
-    // 回零搜索：速度用 Alg_SetCenterSpeeds 配置（默认3000）/ 精定位300 PPS / 加减速2000
-    Alg_HomeSearch(center_search_pps, 300, 2000, 2000, true);
-}
-
-/**
- * @brief  设置归中电机速度参数（回零搜索速度 / 推出速度）
- * @param  search_pps 回零搜索速度 PPS
- * @param  push_pps 归中推出速度 PPS
- * @retval None
- */
-void Alg_SetCenterSpeeds(uint16_t search_pps, uint16_t push_pps)
-{
-    if (search_pps >= ALG_MIN_SPEED && search_pps <= ALG_MAX_SPEED)
-        center_search_pps = search_pps;
-    if (push_pps >= ALG_MIN_SPEED && push_pps <= ALG_MAX_SPEED)
-        center_push_pps = push_pps;
-    printf("Center speeds set: search=%d PPS, push=%d PPS\r\n",
-           center_search_pps, center_push_pps);
-}
-
-/**
- * @brief  设置归中推出方向
- * @param  forward true=正向推出, false=反向推出（默认）
- * @retval None
- */
-void Alg_SetCenterDirection(bool forward)
-{
-    center_push_forward = forward;
-    printf("Center push direction set to %s\r\n", forward ? "FORWARD" : "BACKWARD");
 }
 
 /**

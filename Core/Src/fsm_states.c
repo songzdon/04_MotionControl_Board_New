@@ -16,6 +16,7 @@
 #include "fsm_core.h"
 #include "fsm_states.h"
 #include "motion_alg.h"
+#include "center_fsm.h"
 #include "sensor_detect.h"
 #include "can_comm.h"
 #include "log_system.h"
@@ -38,6 +39,11 @@
 
 /* 判断硬件轴是否运动完成 */
 #define AXIS_DONE(hw)         (Alg_GetState(HW_TO_ALG(hw)) == ALG_STATE_IDLE)
+
+/* 归中失败故障码（与 drone_door_fsm.h 中 FAULT_CODE_* 保持一致） */
+#define CENTER_FAULT_TIMEOUT        0x0011U
+#define CENTER_FAULT_SENSOR_ERROR   0x0012U
+#define CENTER_FAULT_MOTOR_ALARM    0x0015U
 
 /* USER CODE END 0 */
 
@@ -177,27 +183,55 @@ void FSM_HomeCentering_Enter(void)
     c->state_timeout = FSM_MOVE_TIMEOUT_MS;
     LOG_FSM("State: %s -> HOME_CENTERING",
             FSM_StateToString(c->previous_state));
-    Alg_Action_Center(c->home_target_mm);
-    Log_MotionStart(AXIS_HOME_MOTOR, "HOME", c->home_search_speed_pps,
-                    MM_TO_PULSE(AXIS_HOME_MOTOR, c->home_target_mm));
+    /* 原点门禁：未回零拒绝归中 */
+    if (!CenterFSM_IsHomeValid()) {
+        LOG_FSM("HOME_CENTERING: M1 not homed, waiting for retry");
+        FSM_ChangeState(SYS_STATE_HOME_FAILED_WAIT);
+        return;
+    }
+    /* 归中行程（mm）仅作安全上限软限位，不参与停机判据 */
+    CenterFSM_SetSoftLimitPulses((uint32_t)MM_TO_PULSE(AXIS_HOME_MOTOR, c->home_target_mm));
+    if (!CenterFSM_Start(false)) {
+        LOG_FSM("HOME_CENTERING: start failed, waiting for retry");
+        FSM_ChangeState(SYS_STATE_HOME_FAILED_WAIT);
+        return;
+    }
 }
 void FSM_HomeCentering_Exit(void)
 {
     Alg_StopAll(false);
+    CenterFSM_Stop();
     LOG_FSM_DBG("HOME_CENTERING exit (stop motors)");
 }
 void FSM_HomeCentering_Process(void)
 {
-    /* 归中失败：右限位触发（非报警/急停），等待上位机重试 */
-    if (Alg_IsHomeRightLimitHit()) {
-        Alg_ClearHomeRightLimitFlag();
-        LOG_FSM("HOME_CENTERING: M1 home right limit hit, waiting for retry");
-        FSM_ChangeState(SYS_STATE_HOME_FAILED_WAIT);
-        return;
-    }
-    /* 归中完成 */
-    if (AXIS_DONE(AXIS_HOME_MOTOR)) {
-        FSM_DispatchEvent(EVT_MOTION_COMPLETE, (FsmEventParam_t){0});
+    FSM_Context_t* c = FSM_GetContext();
+    switch (CenterFSM_GetState())
+    {
+        case CENTER_STATE_DONE:
+            LOG_FSM("HOME_CENTERING: center DONE");
+            FSM_DispatchEvent(EVT_MOTION_COMPLETE, (FsmEventParam_t){0});
+            break;
+        case CENTER_STATE_FAILED:
+        {
+            CenterErr_t err = CenterFSM_GetError();
+            if (err == CENTER_ERR_RIGHT_LIMIT) {
+                /* 右限位：归中失败（非故障），等待上位机重试 */
+                LOG_FSM("HOME_CENTERING: M1 right limit hit, waiting for retry");
+                FSM_ChangeState(SYS_STATE_HOME_FAILED_WAIT);
+            } else {
+                /* 空载/超时/报警：置故障码，可复位重试 */
+                uint16_t code = CENTER_FAULT_SENSOR_ERROR;
+                if (err == CENTER_ERR_TIMEOUT)      code = CENTER_FAULT_TIMEOUT;
+                else if (err == CENTER_ERR_ALARM)   code = CENTER_FAULT_MOTOR_ALARM;
+                c->fault_code = code;
+                LOG_FSM("HOME_CENTERING: failed (err=%d), fault=0x%04X", (int)err, code);
+                FSM_ChangeState(SYS_STATE_FAULT);
+            }
+            break;
+        }
+        default:
+            break;
     }
 }
 

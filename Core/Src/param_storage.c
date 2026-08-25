@@ -168,7 +168,31 @@ static Parameter_t parameter_table[] = {
         {PARAM_ID_M3_CURRENT_PULSE, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
         sizeof(uint32_t), STORAGE_UI_M3_CURRENT_PULSE, 0, "M3_Current_Pulse", false},
         {PARAM_ID_M3_CALIB_FLAGS, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
-        sizeof(uint32_t), STORAGE_UI_M3_CALIB_FLAGS, 0, "M3_Calib_Flags", false}
+        sizeof(uint32_t), STORAGE_UI_M3_CALIB_FLAGS, 0, "M3_Calib_Flags", false},
+
+        /* 归中自适应运行参数 */
+        {PARAM_ID_CENTER_FREQ_HIGH, PARAM_TYPE_UINT16, PARAM_ACCESS_READ_WRITE,
+        sizeof(uint16_t), STORAGE_UI_CENTER_FREQ_HIGH, 0, "Center_Freq_High", false},
+        {PARAM_ID_CENTER_FREQ_MID, PARAM_TYPE_UINT16, PARAM_ACCESS_READ_WRITE,
+        sizeof(uint16_t), STORAGE_UI_CENTER_FREQ_MID, 0, "Center_Freq_Mid", false},
+        {PARAM_ID_CENTER_FREQ_LOW, PARAM_TYPE_UINT16, PARAM_ACCESS_READ_WRITE,
+        sizeof(uint16_t), STORAGE_UI_CENTER_FREQ_LOW, 0, "Center_Freq_Low", false},
+        {PARAM_ID_CENTER_MAX_ACCEL, PARAM_TYPE_UINT16, PARAM_ACCESS_READ_WRITE,
+        sizeof(uint16_t), STORAGE_UI_CENTER_MAX_ACCEL, 0, "Center_Max_Accel", false},
+        {PARAM_ID_CENTER_TIMEOUT, PARAM_TYPE_UINT16, PARAM_ACCESS_READ_WRITE,
+        sizeof(uint16_t), STORAGE_UI_CENTER_TIMEOUT, 0, "Center_Timeout", false},
+        {PARAM_ID_CENTER_MAX_SAFE_PULSES, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
+        sizeof(uint32_t), STORAGE_UI_CENTER_MAX_SAFE_PULSES, 0, "Center_Max_Safe_Pulses", false},
+        {PARAM_ID_DEMO_PHOTO_L, PARAM_TYPE_UINT16, PARAM_ACCESS_READ_WRITE,
+        sizeof(uint16_t), STORAGE_UI_DEMO_PHOTO_L, 0, "Demo_Photo_L", false},
+        {PARAM_ID_DEMO_PHOTO_R, PARAM_TYPE_UINT16, PARAM_ACCESS_READ_WRITE,
+        sizeof(uint16_t), STORAGE_UI_DEMO_PHOTO_R, 0, "Demo_Photo_R", false},
+        {PARAM_ID_DEMO_FSR_L, PARAM_TYPE_UINT16, PARAM_ACCESS_READ_WRITE,
+        sizeof(uint16_t), STORAGE_UI_DEMO_FSR_L, 0, "Demo_FSR_L", false},
+        {PARAM_ID_DEMO_FSR_R, PARAM_TYPE_UINT16, PARAM_ACCESS_READ_WRITE,
+        sizeof(uint16_t), STORAGE_UI_DEMO_FSR_R, 0, "Demo_FSR_R", false},
+        {PARAM_ID_CENTER_HOME_VALID, PARAM_TYPE_UINT8, PARAM_ACCESS_READ_WRITE,
+        sizeof(uint8_t), STORAGE_UI_CENTER_HOME_VALID, 0, "Center_Home_Valid", false}
 };
 
 static struct {
@@ -431,6 +455,16 @@ StorageResult_t ParamStorage_ResetToDefaults(void)
         {PARAM_ID_CENTER_PUSH_SPEED, 3000},   /* 归中推出速度 PPS */
         {PARAM_ID_HOME_SEARCH_SPEED, 3000},   /* 回零搜索速度 PPS */
         {PARAM_ID_CENTER_DIR,        0},      /* 归中方向 0=反向 */
+        /* 归中自适应运行参数（技术方案典型值） */
+        {PARAM_ID_CENTER_FREQ_HIGH,   2000},  /* 高速接近 PPS */
+        {PARAM_ID_CENTER_FREQ_MID,    800},   /* 中速推动 PPS */
+        {PARAM_ID_CENTER_FREQ_LOW,    100},   /* 极低速蠕行 PPS */
+        {PARAM_ID_CENTER_MAX_ACCEL,   1000},  /* 加减速斜率 PPS/s */
+        {PARAM_ID_CENTER_TIMEOUT,     5000},  /* 阶段超时 ms */
+        {PARAM_ID_DEMO_PHOTO_L,       30},    /* 演示左光电 mm */
+        {PARAM_ID_DEMO_PHOTO_R,       34},    /* 演示右光电 mm */
+        {PARAM_ID_DEMO_FSR_L,         35},    /* 演示左FSR mm */
+        {PARAM_ID_DEMO_FSR_R,         36},    /* 演示右FSR mm */
     };
     for (uint8_t i = 0; i < sizeof(ui_defaults)/sizeof(ui_defaults[0]); i++)
     {
@@ -442,6 +476,25 @@ StorageResult_t ParamStorage_ResetToDefaults(void)
         {
             printf("UI param 0x%04X reset failed\r\n", id);
             result = STORAGE_WRITE_FAILED;
+        }
+    }
+
+    /* 归中空载保护上限（uint32：1300mm 单边行程 × 400 脉冲/mm，待现场标定） */
+    {
+        Parameter_t* p_safe = FindParameterById(PARAM_ID_CENTER_MAX_SAFE_PULSES);
+        if (p_safe != NULL) {
+            uint32_t safe = 520000UL;
+            if (ParamStorage_Write(PARAM_ID_CENTER_MAX_SAFE_PULSES, &safe, p_safe->data_size) != STORAGE_OK)
+                result = STORAGE_WRITE_FAILED;
+        }
+    }
+    /* 归中原点有效标志（uint8：重置后需重新回零） */
+    {
+        Parameter_t* p_home = FindParameterById(PARAM_ID_CENTER_HOME_VALID);
+        if (p_home != NULL) {
+            uint8_t hv = 0;
+            if (ParamStorage_Write(PARAM_ID_CENTER_HOME_VALID, &hv, p_home->data_size) != STORAGE_OK)
+                result = STORAGE_WRITE_FAILED;
         }
     }
     

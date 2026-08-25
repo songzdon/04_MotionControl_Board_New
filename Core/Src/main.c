@@ -31,6 +31,7 @@
 #include "sensor_detect.h"
 #include "can_comm.h"
 #include "motion_alg.h"
+#include "center_fsm.h"
 #include "param_storage.h"
 #include "key.h"
 #include "system_control.h"
@@ -169,6 +170,7 @@ int main(void)
     ProcessSystemCommands();    // 串口命令处理
     CAN_ProcessIncomingMessages(); // CAN消息处理
     DroneDoorFSM_Process();     // 状态机主循环
+    CenterFSM_Process();        // 归中状态机（回零/四段归中/演示）
     HandleSystemFaults();       // 故障周期检测
     // UI 刷新：变化触发 + KEY4 手动，整页重绘（不做局部刷新，避免花屏/撕裂）
     if (current_time - last_update > 100) {

@@ -15,6 +15,7 @@
 #include "fsm_core.h"
 #include "fsm_states.h"
 #include "motion_alg.h"
+#include "center_fsm.h"
 #include "sensor_detect.h"
 #include "can_comm.h"
 #include "param_storage.h"
@@ -65,9 +66,8 @@ void DroneDoorFSM_Init(void)
     if (ParamStorage_Read(PARAM_ID_HOME_SEARCH_SPEED,&val,sizeof(val)) == STORAGE_OK) c->home_search_speed_pps = val;
     if (ParamStorage_Read(PARAM_ID_CENTER_DIR,      &val, sizeof(val)) == STORAGE_OK) c->center_direction = (uint8_t)(val & 0x01);
 
-    /* 同步算法层归中参数 */
-    Alg_SetCenterSpeeds(c->home_search_speed_pps, c->center_push_speed_pps);
-    Alg_SetCenterDirection(c->center_direction != 0);
+    /* 同步归中方向到归中状态机（方向定义走向左限位的 DIR 电平） */
+    CenterFSM_SetDirection(c->center_direction != 0);
 
     /* ---- 加载各轴系统参数（最大速度/默认方向） ---- */
     SystemParameters_t sys_p;
@@ -273,7 +273,8 @@ void DroneDoorFSM_SetMotionParams(uint16_t center_dist_mm, uint16_t open_speed_p
     c->door_open_pos_mm      = door_open_pos_mm;
     c->center_push_speed_pps = center_push_speed_pps;
     c->home_search_speed_pps = home_search_speed_pps;
-    Alg_SetCenterSpeeds(home_search_speed_pps, center_push_speed_pps);
+    /* 注：center_push/home_search 速度已由归中自适应参数(Center_Freq_*)接管，
+     *      此处仅保留字段以兼容 UI 读写 */
     printf("Motion params updated: dist=%dmm, open=%dpps, close=%dpps, accel=%dpps/s, "
            "open_pos=%dmm, push=%dpps, home=%dpps\r\n",
            center_dist_mm, open_speed_pps, close_speed_pps, accel_pps_s,
@@ -299,7 +300,7 @@ void DroneDoorFSM_SetCenterDirection(uint8_t direction)
 {
     FSM_Context_t* c = FSM_GetContext();
     c->center_direction = (uint8_t)(direction & 0x01);
-    Alg_SetCenterDirection(c->center_direction != 0);
+    CenterFSM_SetDirection(c->center_direction != 0);
     printf("Center direction set to %s\r\n",
            c->center_direction ? "FORWARD" : "BACKWARD");
 }

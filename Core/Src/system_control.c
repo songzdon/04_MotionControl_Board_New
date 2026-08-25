@@ -1,6 +1,7 @@
 #include "system_control.h"
 #include "cmd_defs.h"
 #include "drone_door_fsm.h"
+#include "center_fsm.h"
 #include "sensor_detect.h"
 #include "motor_control.h"
 #include "can_comm.h"
@@ -275,6 +276,7 @@ void InitializeModularSystem(void)
     MC_Init();
     CAN_Comm_Init(CAN_ROLE_SLAVE);
     Alg_MotionInit();
+    CenterFSM_Init();               // 归中状态机初始化（加载参数/原点/方向）
     DroneDoorFSM_Init();            // FSM init 会自动从EEPROM加载运动参数
     System_StartupRecovery();       // 上电安全恢复：异常复位进FAULT / 正常上电强制回零
     KEY_Init();

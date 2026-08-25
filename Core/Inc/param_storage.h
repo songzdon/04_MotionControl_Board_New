@@ -176,6 +176,21 @@ typedef enum {
 #define PARAM_ID_M3_CURRENT_PULSE   0x0034
 #define PARAM_ID_M3_CALIB_FLAGS     0x0035
 
+/* 归中自适应运行参数（FREQ 单位 PPS，TIMEOUT 单位 ms） */
+#define PARAM_ID_CENTER_FREQ_HIGH       0x0036   // 高速接近 PPS
+#define PARAM_ID_CENTER_FREQ_MID        0x0037   // 中速推动 PPS
+#define PARAM_ID_CENTER_FREQ_LOW        0x0038   // 极低速蠕行 PPS
+#define PARAM_ID_CENTER_MAX_ACCEL       0x0039   // 加减速斜率 PPS/s
+#define PARAM_ID_CENTER_TIMEOUT         0x003A   // 阶段超时 ms
+#define PARAM_ID_CENTER_MAX_SAFE_PULSES 0x003B   // 空载保护上限（脉冲，硬件标定）
+/* 演示虚拟位置（mm，从原点起算，左右可独立设置） */
+#define PARAM_ID_DEMO_PHOTO_L           0x003C
+#define PARAM_ID_DEMO_PHOTO_R           0x003D
+#define PARAM_ID_DEMO_FSR_L             0x003E
+#define PARAM_ID_DEMO_FSR_R             0x003F
+/* 归中原点有效标志（Home_Valid，持久化） */
+#define PARAM_ID_CENTER_HOME_VALID      0x0040
+
 /* 存储区域定义（W25Q64 SPI Flash 偏移地址，各区域独立 4KB 扇区） */
 #define STORAGE_AREA_DEFAULT_START      0x000000  // 默认参数起始地址 (扇区0)
 #define STORAGE_AREA_USER_START         0x001000  // 用户参数起始地址 (扇区1)
@@ -218,6 +233,19 @@ typedef enum {
 #define STORAGE_UI_M3_END_PULSE         (STORAGE_UI_PARAM_BASE + 232)
 #define STORAGE_UI_M3_CURRENT_PULSE     (STORAGE_UI_PARAM_BASE + 240)
 #define STORAGE_UI_M3_CALIB_FLAGS       (STORAGE_UI_PARAM_BASE + 248)
+
+/* 归中自适应参数存储地址 */
+#define STORAGE_UI_CENTER_FREQ_HIGH        (STORAGE_UI_PARAM_BASE + 256)
+#define STORAGE_UI_CENTER_FREQ_MID         (STORAGE_UI_PARAM_BASE + 264)
+#define STORAGE_UI_CENTER_FREQ_LOW         (STORAGE_UI_PARAM_BASE + 272)
+#define STORAGE_UI_CENTER_MAX_ACCEL        (STORAGE_UI_PARAM_BASE + 280)
+#define STORAGE_UI_CENTER_TIMEOUT          (STORAGE_UI_PARAM_BASE + 288)
+#define STORAGE_UI_CENTER_MAX_SAFE_PULSES  (STORAGE_UI_PARAM_BASE + 296)
+#define STORAGE_UI_DEMO_PHOTO_L            (STORAGE_UI_PARAM_BASE + 304)
+#define STORAGE_UI_DEMO_PHOTO_R            (STORAGE_UI_PARAM_BASE + 312)
+#define STORAGE_UI_DEMO_FSR_L              (STORAGE_UI_PARAM_BASE + 320)
+#define STORAGE_UI_DEMO_FSR_R              (STORAGE_UI_PARAM_BASE + 328)
+#define STORAGE_UI_CENTER_HOME_VALID       (STORAGE_UI_PARAM_BASE + 336)
 
 /* SPI Flash 初始化标记（独立扇区5起始，位于UI参数区之后，用于首启清理旧数据） */
 #define STORAGE_MAGIC_ADDR              0x005000

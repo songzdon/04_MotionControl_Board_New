@@ -55,6 +55,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/fsm_core.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/fsm_states.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/motion_alg.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/center_fsm.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/param_storage.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/spi.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/spi_flash.c

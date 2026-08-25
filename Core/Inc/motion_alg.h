@@ -231,18 +231,6 @@ void Alg_SyncMove(int64_t targets[3], uint16_t speed, uint16_t acceleration, uin
 void Alg_StopAll(bool emergency);
 
 /**
- * @brief  查询归中右限位触发标志（归中失败）
- * @retval true: 已触发, false: 未触发
- */
-bool Alg_IsHomeRightLimitHit(void);
-
-/**
- * @brief  清除归中右限位触发标志
- * @retval None
- */
-void Alg_ClearHomeRightLimitFlag(void);
-
-/**
  * @brief  获取运动算法状态
  * @param  axis: 轴编号 (0-2)
  * @retval 运动状态结构体指针
@@ -279,20 +267,6 @@ bool Alg_GetDirection(uint8_t axis);
 
 /* 获取轴当前运动位置 */
 void Alg_UpdatePosition(uint8_t axis, bool direction);
-
-void Alg_Action_Center(uint16_t dist_mm);
-
-/**
- * @brief  设置归中电机速度参数（回零搜索速度 / 推出速度）
- * @retval None
- */
-void Alg_SetCenterSpeeds(uint16_t search_pps, uint16_t push_pps);
-
-/**
- * @brief  设置归中推出方向（true=正向推出, false=反向推出）
- * @retval None
- */
-void Alg_SetCenterDirection(bool forward);
 
 /**
  * @brief  设置轴最大速度限制

@@ -51,7 +51,9 @@ typedef enum {
     /* ---- 业务命令（转事件进状态机） ---- */
     CMD_OPEN,                     /* open <landing|takeoff> */
     CMD_CLOSE,                    /* close */
-    CMD_CENTER,                   /* center <mm> */
+    CMD_CENTER,                   /* center [mm]：归中启动（mm 仅作安全上限软限位） */
+    CMD_FIND_HOME,                /* find_home：归中电机回零 */
+    CMD_CENTER_DEMO,              /* center_demo：演示模式归中（虚拟传感器，机巢须空载） */
     CMD_STOP,                     /* stop */
 
     /* ---- 系统命令（旁路） ---- */
