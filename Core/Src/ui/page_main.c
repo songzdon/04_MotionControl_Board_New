@@ -226,15 +226,28 @@ static bool page_refresh(PageBase_t *self)
         UI_SetLed(p->estop_led, estop ? COLOR_RED : lv_color_hex(0x888888), 255);
     }
 
-    /* 故障（变化检测） */
+    /* 故障（变化检测：故障码变化 或 状态进入FAULT时更新，保证UI一致） */
     static uint16_t last_fault = 0xFFFF;
-    if (fault_code != last_fault) {
+    static SystemState_t last_fault_state = (SystemState_t)0xFF;
+    if (fault_code != last_fault || state != last_fault_state) {
         last_fault = fault_code;
+        last_fault_state = state;
         changed = true;
-        if (fault_code == 0) lv_label_set_text(p->fault_label, "Fault: None");
-        else { sprintf(buf, "Fault: 0x%04X", fault_code); lv_label_set_text(p->fault_label, buf); }
-        lv_obj_set_style_text_color(p->fault_label, fault_code == 0 ? COLOR_GREEN : COLOR_RED, 0);
-        UI_SetLed(p->fault_led, fault_code == 0 ? COLOR_GREEN : COLOR_RED, 255);
+        /* FAULT 态但无故障码 → 处于"等待回零"状态（如急停释放后未标定），单独提示 */
+        if (fault_code == 0 && state == SYS_STATE_FAULT) {
+            lv_label_set_text(p->fault_label, "Fault: Need Homing");
+            lv_obj_set_style_text_color(p->fault_label, COLOR_RED, 0);
+            UI_SetLed(p->fault_led, COLOR_RED, 255);
+        } else if (fault_code == 0) {
+            lv_label_set_text(p->fault_label, "Fault: None");
+            lv_obj_set_style_text_color(p->fault_label, COLOR_GREEN, 0);
+            UI_SetLed(p->fault_led, COLOR_GREEN, 255);
+        } else {
+            sprintf(buf, "Fault: 0x%04X", fault_code);
+            lv_label_set_text(p->fault_label, buf);
+            lv_obj_set_style_text_color(p->fault_label, COLOR_RED, 0);
+            UI_SetLed(p->fault_led, COLOR_RED, 255);
+        }
     }
 
     /* 位置（变化检测） */

@@ -73,8 +73,6 @@ void FSM_Homing_Exit(void)
 }
 void FSM_Homing_Process(void)
 {
-    FSM_Context_t* c = FSM_GetContext();
-
     /* 当前轴回零流程进行中，等待 */
     if (Alg_CalibIsBusy()) return;
 
@@ -92,8 +90,7 @@ void FSM_Homing_Process(void)
         return;
     }
 
-    /* 三轴全部回零完成，位置基准建立 */
-    c->homed = true;
+    /* 三轴全部回零完成，位置基准建立（各轴 home_state 已为 HOMED） */
     LOG_FSM("HOMING: all axes homed, baseline established");
     FSM_DispatchEvent(EVT_MOTION_COMPLETE, (FsmEventParam_t){0});
 }
@@ -291,14 +288,17 @@ void FSM_Fault_Exit(void)
 void FSM_Fault_Process(void)
 {
     FSM_Context_t* c = FSM_GetContext();
-    /* 防御：故障码已清（如急停释放路径）。三轴已建基准则回 IDLE，否则提示用户需要手动回零 */
+    /* 防御：故障码已清（如急停释放路径）。三轴已建基准则回 IDLE，
+     * 否则提示用户需要手动回零（仅提示一次，避免每个周期刷屏） */
     if (c->fault_code == 0) {
+        static bool manual_homing_hint_shown = false;
         bool all_homed = Alg_CalibIsOriginValid(1) && Alg_CalibIsOriginValid(2) && Alg_CalibIsOriginValid(3);
         if (all_homed) {
+            manual_homing_hint_shown = false;   /* 复位标志，下次故障可再次提示 */
             FSM_ChangeState(SYS_STATE_IDLE);
-        } else {
+        } else if (!manual_homing_hint_shown) {
+            manual_homing_hint_shown = true;
             LOG_FSM("FAULT: System requires manual homing. Please send home command.");
-            // 保持在FAULT状态，等待用户手动指令
         }
     }
 }

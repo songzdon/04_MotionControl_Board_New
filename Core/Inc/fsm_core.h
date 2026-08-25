@@ -117,7 +117,7 @@ typedef struct {
     SystemState_t previous_state;
     uint32_t      state_enter_time;   /* 进入当前状态时刻 ms */
     uint32_t      state_timeout;      /* 当前状态超时阈值 ms（0=不限时） */
-    bool          homed;              /* 位置基准是否已建立（上电回零完成后置位，RAM 断电丢失） */
+    /* 每轴回零状态由 motion_alg 的 AxisHomeState_t 独立表示，此处不再保留 homed 标志 */
 
     /* ---- 业务流程 ---- */
     FlowType_t    flow_type;          /* 当前起降流程 */

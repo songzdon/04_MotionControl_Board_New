@@ -83,6 +83,15 @@ typedef struct {
     bool sync_active_mask[3];  // 标记参与本次同步轴
 } MotionAlg_t;
 
+/* 每轴回零状态（独立表示，替代 calib_flags 的 ORIGIN_VALID 位标志）
+ * RAM 状态：上电/复位后为 UNKNOWN，需回零/标定后才为 HOMED */
+typedef enum {
+    AXIS_HOME_UNKNOWN = 0,   /* 未回零/未知（上电、未标定） */
+    AXIS_HOME_HOMING,        /* 回零中 */
+    AXIS_HOME_HOMED,         /* 已回零（位置基准已建立） */
+    AXIS_HOME_FAILED         /* 回零失败 */
+} AxisHomeState_t;
+
 /* USER CODE END ET */
 
 /* Exported constants --------------------------------------------------------*/
@@ -193,9 +202,16 @@ bool Alg_CalibIsBusy(void);
 /**
  * @brief  查询指定轴原点标定是否有效（用于上电回零判定）
  * @param  hw_axis 硬件轴号 1-3
- * @retval true: 原点基准已建立
+ * @retval true: 原点基准已建立（home_state == AXIS_HOME_HOMED）
  */
 bool Alg_CalibIsOriginValid(uint8_t hw_axis);
+
+/**
+ * @brief  查询指定轴回零状态（独立状态表示，替代标志位）
+ * @param  hw_axis 硬件轴号 1-3
+ * @retval 该轴回零状态（UNKNOWN/HOMING/HOMED/FAILED）
+ */
+AxisHomeState_t Alg_GetAxisHomeState(uint8_t hw_axis);
 
 /**
  * @brief  门电机(M2/M3)同步运动（只作用于门轴 axis1/2，归中轴 axis0 永不参与）

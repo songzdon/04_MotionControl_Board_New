@@ -52,7 +52,7 @@ void DroneDoorFSM_Init(void)
     c->user_door_accel_pps_s     = DOOR_ACCEL_DEFAULT;
     c->center_push_speed_pps     = 3000;
     c->home_search_speed_pps     = 3000;
-    c->center_direction          = 0;
+    c->center_direction          = 1;
 
     /* ---- 从 EEPROM 加载用户参数 ---- */
     uint16_t val;

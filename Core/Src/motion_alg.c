@@ -104,7 +104,8 @@ typedef struct {
 static DoorHomeCtx_t g_door_home = {0};
 
 /* ====================== 轴标定上下文（参数化，支持三轴） ====================== */
-#define CALIB_FLAG_ORIGIN_VALID  (1U << 0)
+/* 每轴回零状态用 AxisHomeState_t home_state 独立表示（见 motion_alg.h），
+ * calib_flags 仅保留标定数据有效性标志 */
 #define CALIB_FLAG_END_VALID     (1U << 1)
 #define CALIB_FLAG_CURRENT_VALID (1U << 2)
 #define CALIB_TIMEOUT_MS         300000U
@@ -121,6 +122,7 @@ typedef enum {
 
 typedef struct {
     CalibStage_t stage;
+    AxisHomeState_t home_state;   /* 每轴回零状态（独立状态，替代 ORIGIN_VALID 标志） */
     uint32_t home_speed;
     uint32_t home_accel;
     uint32_t end_speed;
@@ -134,9 +136,9 @@ typedef struct {
 
 /* 每轴标定上下文（index = 算法轴号 0-2） */
 static CalibCtx_t g_calib[3] = {
-    { .stage = CALIB_IDLE, .home_speed = 3000, .home_accel = 2000, .end_speed = 3000, .end_accel = 2000 },
-    { .stage = CALIB_IDLE, .home_speed = 3000, .home_accel = 2000, .end_speed = 3000, .end_accel = 2000 },
-    { .stage = CALIB_IDLE, .home_speed = 3000, .home_accel = 2000, .end_speed = 3000, .end_accel = 2000 },
+    { .stage = CALIB_IDLE, .home_state = AXIS_HOME_UNKNOWN, .home_speed = 3000, .home_accel = 2000, .end_speed = 3000, .end_accel = 2000 },
+    { .stage = CALIB_IDLE, .home_state = AXIS_HOME_UNKNOWN, .home_speed = 3000, .home_accel = 2000, .end_speed = 3000, .end_accel = 2000 },
+    { .stage = CALIB_IDLE, .home_state = AXIS_HOME_UNKNOWN, .home_speed = 3000, .home_accel = 2000, .end_speed = 3000, .end_accel = 2000 },
 };
 
 /* 当前标定活动轴（硬件轴号 1-3，0=无标定进行） */
@@ -195,9 +197,12 @@ void Alg_MotionInit(void)
     }
 
     uint32_t value;
-    /* 加载三轴标定参数（M1/M2/M3）：速度范围200~50000，加速度范围100~5000 */
+    /* 加载三轴标定参数（M1/M2/M3）：速度范围200~50000，加速度范围100~5000
+     * 注意：home_state 为 RAM 状态，上电统一为 UNKNOWN（开环断电位置丢失，需重新回零），
+     * 不从 Flash 恢复 ORIGIN_VALID；calib_flags 的 END/CURRENT 有效性仍保留用于标定数据 */
     for (uint8_t hw = 1; hw <= 3; hw++) {
         uint8_t alg = hw - 1;
+        g_calib[alg].home_state = AXIS_HOME_UNKNOWN;
         if (ParamStorage_Read(Calib_ParamId(hw, 0), &value, sizeof(value)) == STORAGE_OK && value >= 200 && value <= 50000)
             g_calib[alg].home_speed = value;
         if (ParamStorage_Read(Calib_ParamId(hw, 1), &value, sizeof(value)) == STORAGE_OK && value >= 100 && value <= 5000)
@@ -724,6 +729,7 @@ static void Calib_Finish(uint8_t hw, bool success)
     Alg_StopAxis(alg);
     if (!success) {
         motionAlg.axis[alg].state = ALG_STATE_ERROR;
+        g_calib[alg].home_state = AXIS_HOME_FAILED;   /* 回零失败 */
         printf("Axis %d calibration operation failed\r\n", hw);
     }
     g_calib[alg].stage = CALIB_IDLE;
@@ -761,7 +767,8 @@ static void Alg_ProcessCalib(void)
         axis->current_pulse = 0;
         cc->current_pulse = 0;
         cc->origin_pulse = 0;
-        cc->calib_flags |= CALIB_FLAG_ORIGIN_VALID | CALIB_FLAG_CURRENT_VALID;
+        cc->home_state = AXIS_HOME_HOMED;   /* 回零状态：已回零 */
+        cc->calib_flags |= CALIB_FLAG_CURRENT_VALID;
         Calib_SaveParams(hw);
         if (cc->stage == CALIB_RETURN_ORIGIN_FOR_END) {
             cc->stage = CALIB_SEARCH_END;
@@ -792,7 +799,8 @@ static void Alg_ProcessCalib(void)
             axis->current_pulse = 0;
             cc->origin_pulse = 0;
             cc->current_pulse = 0;
-            cc->calib_flags |= CALIB_FLAG_ORIGIN_VALID | CALIB_FLAG_CURRENT_VALID;
+            cc->home_state = AXIS_HOME_HOMED;   /* 回零状态：已回零 */
+            cc->calib_flags |= CALIB_FLAG_CURRENT_VALID;
             Calib_SaveParams(hw);
             cc->stage = CALIB_IDLE;
             g_calib_active = 0;
@@ -826,7 +834,8 @@ static void Alg_ProcessCalib(void)
             Alg_StopAxis(alg);
             axis->current_pulse = 0;
             cc->current_pulse = 0;
-            cc->calib_flags |= CALIB_FLAG_ORIGIN_VALID | CALIB_FLAG_CURRENT_VALID;
+            cc->home_state = AXIS_HOME_HOMED;   /* 回零状态：已回零 */
+            cc->calib_flags |= CALIB_FLAG_CURRENT_VALID;
             Calib_SaveParams(hw);
             axis->state = ALG_STATE_IDLE;
             /* 下一次10ms周期才启动第二段，保证先停稳、清零，再从最小速度加速 */
@@ -880,13 +889,15 @@ void Alg_CalibHome(uint8_t hw)
         axis->current_pulse = 0;
         cc->origin_pulse = 0;
         cc->current_pulse = 0;
-        cc->calib_flags |= CALIB_FLAG_ORIGIN_VALID | CALIB_FLAG_CURRENT_VALID;
+        cc->home_state = AXIS_HOME_HOMED;   /* 回零状态：已回零 */
+        cc->calib_flags |= CALIB_FLAG_CURRENT_VALID;
         Calib_SaveParams(hw);
         cc->stage = CALIB_IDLE;
         g_calib_active = 0;
         printf("Axis %d origin already active, position cleared\r\n", hw);
         return;
     }
+    cc->home_state = AXIS_HOME_HOMING;   /* 回零状态：回零中 */
     Calib_StartSearch(hw, false, cc->home_speed, cc->home_accel);
     axis->state = ALG_STATE_CALIB_HOME;
     printf("Axis %d origin search started: speed=%lu accel=%lu\r\n",
@@ -998,7 +1009,11 @@ void Alg_CalibPrintParams(uint8_t hw)
 {
     uint8_t alg = hw - 1;
     CalibCtx_t *cc = &g_calib[alg];
+    const char* hs = (cc->home_state == AXIS_HOME_HOMED) ? "HOMED" :
+                     (cc->home_state == AXIS_HOME_HOMING) ? "HOMING" :
+                     (cc->home_state == AXIS_HOME_FAILED) ? "FAILED" : "UNKNOWN";
     printf("=== Axis %d Saved Parameters ===\r\n", hw);
+    printf("Home state: %s\r\n", hs);
     printf("Home: speed=%lu PPS, accel=%lu PPS/s\r\n",
            (unsigned long)cc->home_speed, (unsigned long)cc->home_accel);
     printf("End: speed=%lu PPS, accel=%lu PPS/s\r\n",
@@ -1006,9 +1021,8 @@ void Alg_CalibPrintParams(uint8_t hw)
     printf("Origin: %lu pulses\r\n", (unsigned long)cc->origin_pulse);
     printf("End position: %lu pulses\r\n", (unsigned long)cc->end_pulse);
     printf("Current position: %lu pulses\r\n", (unsigned long)cc->current_pulse);
-    printf("Flags: 0x%08lX [origin=%s, end=%s, current=%s]\r\n",
+    printf("Flags: 0x%08lX [end=%s, current=%s]\r\n",
            (unsigned long)cc->calib_flags,
-           (cc->calib_flags & CALIB_FLAG_ORIGIN_VALID) ? "VALID" : "INVALID",
            (cc->calib_flags & CALIB_FLAG_END_VALID) ? "VALID" : "INVALID",
            (cc->calib_flags & CALIB_FLAG_CURRENT_VALID) ? "VALID" : "INVALID");
     printf("Runtime position: %ld pulses\r\n", (long)motionAlg.axis[alg].current_pulse);
@@ -1023,7 +1037,13 @@ bool Alg_CalibIsBusy(void)
 bool Alg_CalibIsOriginValid(uint8_t hw_axis)
 {
     if (hw_axis < 1 || hw_axis > 3) return false;
-    return (g_calib[hw_axis - 1].calib_flags & CALIB_FLAG_ORIGIN_VALID) != 0;
+    return (g_calib[hw_axis - 1].home_state == AXIS_HOME_HOMED);
+}
+
+AxisHomeState_t Alg_GetAxisHomeState(uint8_t hw_axis)
+{
+    if (hw_axis < 1 || hw_axis > 3) return AXIS_HOME_UNKNOWN;
+    return g_calib[hw_axis - 1].home_state;
 }
 
 /**

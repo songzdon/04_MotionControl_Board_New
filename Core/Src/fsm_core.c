@@ -70,6 +70,17 @@ static void act_home_cmd(FsmEventParam_t p)
         FSM_ChangeStateInternal(SYS_STATE_HOME_CENTERING);
     }
 }
+/* FAULT 态手动回零恢复：清除故障残留并进入 HOME_CENTERING（三轴依次回零） */
+static void act_fault_home(FsmEventParam_t p)
+{
+    (void)p;
+    s_fsm.fault_code = FSM_FAULT_NONE;
+    s_fsm.fault_cleared = true;
+    s_fsm.emergency_stop_active = false;
+    s_fsm.flow_type = FLOW_TYPE_NONE;
+    LOG_FSM("Manual homing from FAULT, starting home sequence");
+    FSM_ChangeStateInternal(SYS_STATE_HOME_CENTERING);
+}
 /* 条件转移：DOOR_OPEN_WAIT 中收到起飞确认（仅 TAKEOFF 生效） */
 static void act_takeoff_ack(FsmEventParam_t p)
 {
@@ -103,16 +114,14 @@ static void act_clear_fault(FsmEventParam_t p)
     s_fsm.fault_code = FSM_FAULT_NONE;
     s_fsm.fault_cleared = true;
     s_fsm.emergency_stop_active = false;
-    /* 已回零则回 IDLE；未回零则进入FAULT状态并提示用户需要手动回零 */
-    if (s_fsm.homed) {
+    /* 急停释放：若三轴原点基准已建立（执行过 calib_home 标定，持久化），
+     * 位置未丢失，直接回 IDLE 无需回零；否则需手动回零建立基准 */
+    if (Alg_CalibIsOriginValid(1) && Alg_CalibIsOriginValid(2) && Alg_CalibIsOriginValid(3)) {
         FSM_ChangeState(SYS_STATE_IDLE);
     } else {
         LOG_FSM("System requires manual homing. Please send home command.");
-        FSM_ChangeState(SYS_STATE_FAULT);
-        s_fsm.fault_code = 0; // 重新设置故障码为0，保持在FAULT状态但提示需要回零
-        
-        // 显示弹窗提示需要手动回零
         UI_Popup_Show(POPUP_TYPE_MANUAL_HOMING);
+        /* 保持 FAULT 状态：fault_code 已清零，由 FSM_Fault_Process 接管后续恢复 */
     }
 }
 static void act_estop_release(FsmEventParam_t p)
@@ -187,6 +196,7 @@ static const FsmTransition_t s_tbl_closing[] = {
 static const FsmTransition_t s_tbl_fault[] = {
     { EVT_CLEAR_FAULT,   SYS_STATE_COUNT, act_clear_fault  },   /* 动作内按回零状态决定目标 */
     { EVT_ESTOP_RELEASE, SYS_STATE_COUNT, act_estop_release },
+    { EVT_HOME_CMD,      SYS_STATE_HOME_CENTERING, act_fault_home },  /* 手动回零恢复 */
 };
 static const FsmTransition_t s_tbl_debug[] = {
     { EVT_EXIT_DEBUG, SYS_STATE_IDLE, act_stop },
