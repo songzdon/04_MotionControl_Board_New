@@ -89,6 +89,12 @@ void FSM_Homing_Process(void)
         return;
     }
 
+    /* M1 回零完成：同步归中原点标志（Home_Valid）与硬件位置，
+     * 使降落流程的归中门禁（CenterFSM_IsHomeValid）成立 */
+    if (s_homing_axis == 1) {
+        CenterFSM_MarkHomed();
+    }
+
     /* 依次回零下一轴 */
     if (s_homing_axis < 3) {
         s_homing_axis++;

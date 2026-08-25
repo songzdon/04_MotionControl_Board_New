@@ -56,6 +56,7 @@ typedef enum {
 /* 四段速度阶段（状态显示/调试） */
 typedef enum {
     CENTER_STAGE_NONE = 0,   /* 未启动 */
+    CENTER_STAGE_OPENING,    /* 前置张开：归中前回到左限位（张开位） */
     CENTER_STAGE_HIGH,       /* 高速接近 */
     CENTER_STAGE_MID,        /* 中速推动 */
     CENTER_STAGE_LOW,        /* 极低速蠕行 */
@@ -103,6 +104,13 @@ void CenterFSM_Process(void);
  * @retval None
  */
 void CenterFSM_FindHome(void);
+
+/**
+ * @brief  外部回零完成同步（上电 HOMING 完成 M1 回零后调用）：
+ *         置 Home_Valid=1 并持久化、清 M1 硬件脉冲为原点
+ * @retval None
+ */
+void CenterFSM_MarkHomed(void);
 
 /**
  * @brief  演示指令自动前置回零：未回零时先回零，回零完成后自动启动演示归中

@@ -97,6 +97,7 @@ typedef struct {
     /* ---- 任务时间/位置 ---- */
     int64_t  start_pulse;               /* 本次任务起始硬件脉冲 */
     uint32_t run_start_tick;            /* 归中开始时刻 */
+    uint32_t opening_start_tick;        /* 前置张开开始时刻 */
     uint32_t low_fsr_wait_start;        /* LOW 阶段单侧FSR等待开始时刻（0=未在等待） */
 
     /* ---- 回零状态 ---- */
@@ -126,6 +127,7 @@ static void Fail(CenterErr_t err);
 
 static void Proc_Running(void);
 static void Proc_Homing(void);
+static void BeginPush(void);
 
 static const char* Ctx_ErrName(CenterErr_t err);
 static const char* Ctx_StageName(CenterStage_t st);
@@ -286,12 +288,13 @@ static const char* Ctx_ErrName(CenterErr_t err)
 static const char* Ctx_StageName(CenterStage_t st)
 {
     switch (st) {
-        case CENTER_STAGE_NONE: return "NONE";
-        case CENTER_STAGE_HIGH: return "HIGH";
-        case CENTER_STAGE_MID:  return "MID";
-        case CENTER_STAGE_LOW:  return "LOW";
-        case CENTER_STAGE_STOP: return "STOP";
-        default:                return "?";
+        case CENTER_STAGE_NONE:    return "NONE";
+        case CENTER_STAGE_OPENING: return "OPENING";
+        case CENTER_STAGE_HIGH:    return "HIGH";
+        case CENTER_STAGE_MID:     return "MID";
+        case CENTER_STAGE_LOW:     return "LOW";
+        case CENTER_STAGE_STOP:    return "STOP";
+        default:                   return "?";
     }
 }
 
@@ -359,14 +362,75 @@ static void Fail(CenterErr_t err)
     printf("Center: FAILED, err=%s\r\n", Ctx_ErrName(err));
 }
 
+/* ===================== 开始推动 ===================== */
+static void BeginPush(void)
+{
+    bool home_dir = (s_ctx.direction != 0);
+    bool push_dir = !home_dir;              /* 推出方向 = 回零方向的反方向（向中心合拢） */
+
+    /* 起步从低频开始，由斜坡加速到目标（杜绝频率跳变） */
+    s_ctx.current_pps = s_ctx.freq_low;
+
+    /* 起始阶段判定（技术方案§5.2：覆盖非理想初始状态） */
+    bool fl = CenterFSM_SensorLeftFSR();
+    bool fr = CenterFSM_SensorRightFSR();
+    bool pl = CenterFSM_SensorLeftPhoto();
+    bool pr = CenterFSM_SensorRightPhoto();
+
+    if (fl && fr) {
+        /* 双侧FSR已触发 → 已居中，不移动直接完成 */
+        s_ctx.state = CENTER_STATE_DONE;
+        printf("Center: already centered (both FSR), DONE\r\n");
+        return;
+    }
+    if (pl && pr)       Stage_Set(CENTER_STAGE_LOW);   /* 双侧光电→蠕行 */
+    else if (pl || pr)  Stage_Set(CENTER_STAGE_MID);   /* 单侧光电→中速 */
+    else                Stage_Set(CENTER_STAGE_HIGH);  /* 无光电→高速 */
+
+    /* 启动电机脉冲输出（推出方向） */
+    MC_StartPulse(CENTER_MOTOR_HW, push_dir, s_ctx.current_pps);
+    printf("Center: push started (demo=%d), push_dir=%s, stage=%s, target=%lu PPS\r\n",
+           s_ctx.demo_mode ? 1 : 0, push_dir ? "FWD" : "BWD",
+           Ctx_StageName(s_ctx.stage), (unsigned long)s_ctx.target_pps);
+}
+
 /* ===================== 归中运行处理 ===================== */
 static void Proc_Running(void)
 {
+    MotorHwHandle_t* hw = MC_GetHwStatus(CENTER_MOTOR_HW);
+
+    /* 0. 前置张开阶段：归中前先回到左限位（张开位），保证多次降落流程自洽 */
+    if (s_ctx.stage == CENTER_STAGE_OPENING) {
+        /* 外部停止检测 */
+        if (hw->state == MOTOR_HW_STOP) {
+            printf("Center: M1 stopped externally, back to IDLE\r\n");
+            s_ctx.state = CENTER_STATE_IDLE;
+            s_ctx.current_pps = 0;
+            s_ctx.target_pps  = 0;
+            return;
+        }
+        if (SensorDetect_IsMotorAlarm(CENTER_MOTOR_HW)) { Fail(CENTER_ERR_ALARM); return; }
+        if (SensorDetect_IsHomeRightLimit())            { Fail(CENTER_ERR_RIGHT_LIMIT); return; }
+        /* 到达左限位 → 张开完成，进入四段推动 */
+        if (SensorDetect_IsHomeFound()) {
+            MC_StopPulse(CENTER_MOTOR_HW);
+            MC_ClearHwPos(CENTER_MOTOR_HW);
+            s_ctx.start_pulse = 0;
+            BeginPush();
+            return;
+        }
+        /* 张开超时 */
+        if (HAL_GetTick() - s_ctx.opening_start_tick > CENTER_HOME_TIMEOUT_MS) {
+            Fail(CENTER_ERR_TIMEOUT);
+            return;
+        }
+        return;
+    }
+
     bool fl = CenterFSM_SensorLeftFSR();
     bool fr = CenterFSM_SensorRightFSR();
 
     /* 1. 外部停止检测：被 Alg_StopAll/急停等外部停止 M1（非本模块软停） */
-    MotorHwHandle_t* hw = MC_GetHwStatus(CENTER_MOTOR_HW);
     if (s_ctx.target_pps != 0 && hw->state == MOTOR_HW_STOP) {
         printf("Center: M1 stopped externally, back to IDLE\r\n");
         s_ctx.state = CENTER_STATE_IDLE;
@@ -548,6 +612,15 @@ void CenterFSM_FindHome(void)
     }
 }
 
+void CenterFSM_MarkHomed(void)
+{
+    s_ctx.home_valid = true;
+    s_ctx.start_pulse = 0;
+    MC_ClearHwPos(CENTER_MOTOR_HW);
+    Ctx_SaveHomeValid();
+    printf("Center: MarkHomed, Home_Valid=1 (boot homing sync)\r\n");
+}
+
 void CenterFSM_DemoAutoHome(void)
 {
     if (s_ctx.state == CENTER_STATE_RUNNING || s_ctx.state == CENTER_STATE_HOMING) {
@@ -586,9 +659,6 @@ bool CenterFSM_Start(bool demo)
     s_ctx.start_pulse = MC_GetHwPos(CENTER_MOTOR_HW);
     s_ctx.run_start_tick = HAL_GetTick();
 
-    bool home_dir = (s_ctx.direction != 0);
-    bool push_dir = !home_dir;              /* 推出方向 = 回零方向的反方向（向中心合拢） */
-
 #if !CENTER_SENSOR_ENABLED
     if (!demo) {
         printf("Center: WARNING sensors disabled (CENTER_SENSOR_ENABLED=0), "
@@ -596,30 +666,21 @@ bool CenterFSM_Start(bool demo)
     }
 #endif
 
-    /* 起步从低频开始，由斜坡加速到目标（杜绝频率跳变） */
-    s_ctx.current_pps = s_ctx.freq_low;
-
-    /* 起始阶段判定（技术方案§5.2：覆盖非理想初始状态） */
-    bool fl = CenterFSM_SensorLeftFSR();
-    bool fr = CenterFSM_SensorRightFSR();
-    bool pl = CenterFSM_SensorLeftPhoto();
-    bool pr = CenterFSM_SensorRightPhoto();
-
-    if (fl && fr) {
-        /* 双侧FSR已触发 → 已居中，不移动直接完成 */
-        s_ctx.state = CENTER_STATE_DONE;
-        printf("Center: already centered (both FSR), DONE\r\n");
+    /* 前置张开：若不在左限位（张开位），先低速回到张开位再推动，
+     * 保证多次降落流程自洽（旧实现每次先回零再推出） */
+    if (!SensorDetect_IsHomeFound()) {
+        s_ctx.stage = CENTER_STAGE_OPENING;
+        s_ctx.current_pps = CENTER_HOME_SPEED_PPS;
+        s_ctx.target_pps  = CENTER_HOME_SPEED_PPS;
+        s_ctx.opening_start_tick = HAL_GetTick();
+        bool home_dir = (s_ctx.direction != 0);
+        MC_StartPulse(CENTER_MOTOR_HW, home_dir, CENTER_HOME_SPEED_PPS);
+        printf("Center: opening to home first, dir=%s\r\n", home_dir ? "FWD" : "BWD");
         return true;
     }
-    if (pl && pr)       Stage_Set(CENTER_STAGE_LOW);   /* 双侧光电→蠕行 */
-    else if (pl || pr)  Stage_Set(CENTER_STAGE_MID);   /* 单侧光电→中速 */
-    else                Stage_Set(CENTER_STAGE_HIGH);  /* 无光电→高速 */
 
-    /* 启动电机脉冲输出（推出方向） */
-    MC_StartPulse(CENTER_MOTOR_HW, push_dir, s_ctx.current_pps);
-    printf("Center: started (demo=%d), push_dir=%s, stage=%s, target=%lu PPS\r\n",
-           demo ? 1 : 0, push_dir ? "FWD" : "BWD",
-           Ctx_StageName(s_ctx.stage), (unsigned long)s_ctx.target_pps);
+    /* 已在张开位，直接开始推动 */
+    BeginPush();
     return true;
 }
 
