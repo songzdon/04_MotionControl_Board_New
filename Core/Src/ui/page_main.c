@@ -21,6 +21,8 @@ typedef struct {
     lv_obj_t *uptime_label;
     lv_obj_t *pos_label[3];
     lv_obj_t *speed_label[3];
+    lv_obj_t *home_led[3];     /* 三轴回零状态 LED */
+    lv_obj_t *home_label[3];   /* 三轴回零状态文字 */
     lv_obj_t *door_led[2];
     lv_obj_t *door_label[2];
 } MainPriv_t;
@@ -99,7 +101,7 @@ static void page_create(PageBase_t *self)
 
     /* ---- 数据区域 ---- */
     lv_obj_t *data_area = lv_obj_create(page);
-    lv_obj_set_size(data_area, UI_SCREEN_W, 178);
+    lv_obj_set_size(data_area, UI_SCREEN_W, 148);
     lv_obj_align(data_area, LV_ALIGN_TOP_MID, 0, UI_HEADER_H + 28);
     lv_obj_set_style_bg_color(data_area, COLOR_GRAY, 0);
     lv_obj_set_style_border_width(data_area, 0, 0);
@@ -109,7 +111,7 @@ static void page_create(PageBase_t *self)
 
     /* 左列：位置 */
     lv_obj_t *col_left = lv_obj_create(data_area);
-    lv_obj_set_size(col_left, 220, 170);
+    lv_obj_set_size(col_left, 220, 140);
     lv_obj_set_style_bg_color(col_left, COLOR_WHITE, 0);
     lv_obj_set_style_border_color(col_left, lv_color_hex(0xDDDDDD), 0);
     lv_obj_set_style_border_width(col_left, 1, 0);
@@ -128,7 +130,7 @@ static void page_create(PageBase_t *self)
 
     /* 右列：速度 */
     lv_obj_t *col_right = lv_obj_create(data_area);
-    lv_obj_set_size(col_right, 220, 170);
+    lv_obj_set_size(col_right, 220, 140);
     lv_obj_set_style_bg_color(col_right, COLOR_WHITE, 0);
     lv_obj_set_style_border_color(col_right, lv_color_hex(0xDDDDDD), 0);
     lv_obj_set_style_border_width(col_right, 1, 0);
@@ -143,6 +145,35 @@ static void page_create(PageBase_t *self)
         char t[32];
         sprintf(t, "M%d:0mm/s,0pps", i + 1);
         p->speed_label[i] = UI_LabelCreate(col_right, t, COLOR_DARKGRAY);
+    }
+
+    /* ---- 回零状态行（M1/M2/M3 每轴独立状态） ---- */
+    lv_obj_t *home_row = lv_obj_create(page);
+    lv_obj_add_flag(home_row, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+    lv_obj_set_size(home_row, UI_SCREEN_W, 28);
+    lv_obj_align(home_row, LV_ALIGN_TOP_MID, 0, 212);
+    lv_obj_set_style_bg_color(home_row, COLOR_GRAY, 0);
+    lv_obj_set_style_border_width(home_row, 0, 0);
+    lv_obj_set_style_pad_all(home_row, 4, 0);
+    lv_obj_set_flex_flow(home_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(home_row, LV_FLEX_ALIGN_SPACE_AROUND, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    /* 行标题 */
+    lv_obj_t *home_title = UI_LabelCreate(home_row, "HOME:", COLOR_DARKGRAY);
+    (void)home_title;
+    for (int i = 0; i < 3; i++) {
+        lv_obj_t *c = lv_obj_create(home_row);
+        lv_obj_add_flag(c, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+        lv_obj_set_size(c, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_set_style_bg_opa(c, LV_OPA_0, 0);
+        lv_obj_set_style_border_width(c, 0, 0);
+        lv_obj_set_style_pad_all(c, 0, 0);
+        lv_obj_set_flex_flow(c, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(c, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        char ht[16];
+        sprintf(ht, "M%d:", i + 1);
+        p->home_led[i] = UI_LedCreate(c, COLOR_DIM, 14);
+        p->home_label[i] = UI_LabelCreate(c, ht, COLOR_DARKGRAY);
     }
 
     /* ---- 门状态行 ---- */
@@ -274,6 +305,27 @@ static bool page_refresh(PageBase_t *self)
             sprintf(buf, "M%d:%lumm/s,%lupps", i + 1, (unsigned long)mms, (unsigned long)spd);
             lv_label_set_text(p->speed_label[i], buf);
             lv_obj_set_style_text_color(p->speed_label[i], UI_SpeedColor(spd), 0);
+        }
+    }
+
+    /* 回零状态（变化检测）：每轴独立显示 UNKNOWN/HOMING/HOMED/FAILED */
+    static int8_t last_home[3] = { -1, -1, -1 };
+    for (int i = 0; i < 3; i++) {
+        AxisHomeState_t hs = Alg_GetAxisHomeState(i + 1);
+        if ((int8_t)hs != last_home[i]) {
+            last_home[i] = (int8_t)hs;
+            changed = true;
+            const char *hs_name;
+            lv_color_t c;
+            switch (hs) {
+                case AXIS_HOME_HOMED:  hs_name = "OK";  c = COLOR_GREEN; break;
+                case AXIS_HOME_HOMING: hs_name = "..";  c = COLOR_YELLOW; break;
+                case AXIS_HOME_FAILED: hs_name = "FAIL"; c = COLOR_RED; break;
+                default:               hs_name = "--";  c = COLOR_DIM; break;
+            }
+            sprintf(buf, "M%d:%s", i + 1, hs_name);
+            lv_label_set_text(p->home_label[i], buf);
+            UI_SetLed(p->home_led[i], c, 255);
         }
     }
 
