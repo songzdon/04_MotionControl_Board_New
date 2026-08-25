@@ -83,9 +83,9 @@ static void param_adjust(ParamPriv_t *p, int delta)
         &sp->motor1_max_speed, &sp->motor2_max_speed, &sp->motor3_max_speed,
         &sp->center_direction
     };
-    const int step[UI_PARAM_COUNT] = {10, 100, 100, 100, 10, 100, 100, 100, 100, 100, 1};
-    const int maxv[UI_PARAM_COUNT] = {1000, 5000, 5000, 5000, 1000, 5000, 5000, 5000, 5000, 5000, 1};
-    const int minv[UI_PARAM_COUNT] = {10, 100, 100, 100, 10, 500, 500, 200, 200, 200, 0};
+    const int step[UI_PARAM_COUNT] = {10, 100, 100, 100, 10, 100, 100, 500, 500, 500, 1};
+    const int maxv[UI_PARAM_COUNT] = {1000, 50000, 50000, 5000, 1000, 50000, 50000, 50000, 50000, 50000, 1};
+    const int minv[UI_PARAM_COUNT] = {10, 200, 200, 100, 10, 200, 200, 200, 200, 200, 0};
 
     int idx = p->param_selected;
     int v = (int)*params[idx] + delta * step[idx];
@@ -157,11 +157,11 @@ static void page_create(PageBase_t *self)
         "M1 Max (PPS):", "M2 Max (PPS):", "M3 Max (PPS):", "Center Dir:"
     };
     const char *ranges[UI_PARAM_COUNT] = {
-        "[10~1000]", "[100~5000]", "[100~5000]", "[100~5000]",
-        "[10~1000]", "[500~5000]", "[500~5000]",
-        "[200~5000]", "[200~5000]", "[200~5000]", "[0~1]"
+        "[10~1000]", "[200~50000]", "[200~50000]", "[100~5000]",
+        "[10~1000]", "[200~50000]", "[200~50000]",
+        "[200~50000]", "[200~50000]", "[200~50000]", "[0~1]"
     };
-    const int defaults[UI_PARAM_COUNT] = {50, 1000, 1000, 500, 10, 3000, 3000, 5000, 5000, 5000, 0};
+    const int defaults[UI_PARAM_COUNT] = {50, 3000, 3000, 1000, 10, 3000, 3000, 50000, 50000, 50000, 0};
 
     for (int i = 0; i < UI_PARAM_COUNT; i++) {
         lv_obj_t *row = lv_obj_create(param_area);
@@ -200,14 +200,14 @@ static void page_create(PageBase_t *self)
 }
 
 /* ==================== 数据刷新 ==================== */
-static void page_refresh(PageBase_t *self)
+static bool page_refresh(PageBase_t *self)
 {
     ParamPriv_t *p = priv_of(self);
     SystemParams_t *sp = App_GetParams();
     const char *ranges[UI_PARAM_COUNT] = {
-        "[10~1000]", "[100~5000]", "[100~5000]", "[100~5000]",
-        "[10~1000]", "[500~5000]", "[500~5000]",
-        "[200~5000]", "[200~5000]", "[200~5000]", "[0~1]"
+        "[10~1000]", "[200~50000]", "[200~50000]", "[100~5000]",
+        "[10~1000]", "[200~50000]", "[200~50000]",
+        "[200~50000]", "[200~50000]", "[200~50000]", "[0~1]"
     };
     uint16_t vals[UI_PARAM_COUNT] = {
         sp->center_distance, sp->door_speed, sp->door_close_speed, sp->acceleration,
@@ -215,10 +215,12 @@ static void page_refresh(PageBase_t *self)
         sp->motor1_max_speed, sp->motor2_max_speed, sp->motor3_max_speed, sp->center_direction
     };
     char buf[24];
+    bool changed = false;
     for (int i = 0; i < UI_PARAM_COUNT; i++) {
         if (p->param_values[i]) {
             sprintf(buf, "%d  %s", vals[i], ranges[i]);
             lv_label_set_text(p->param_values[i], buf);
+            changed = true;
         }
     }
 
@@ -226,7 +228,10 @@ static void page_refresh(PageBase_t *self)
     if (p->save_msg_tick && (HAL_GetTick() - p->save_msg_tick > 2000)) {
         p->save_msg_tick = 0;
         lv_obj_add_flag(p->param_save_msg, LV_OBJ_FLAG_HIDDEN);
+        changed = true;
     }
+
+    return changed;
 }
 
 /* ==================== 生命周期 ==================== */

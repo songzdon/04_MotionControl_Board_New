@@ -84,8 +84,8 @@ void DroneDoorFSM_Init(void)
     {
         for (uint8_t a = 0; a < 3; a++)
         {
-            c->motor_max_speed[a] = 5000;
-            Alg_SetAxisMaxSpeed(a, 5000);
+            c->motor_max_speed[a] = 50000;
+            Alg_SetAxisMaxSpeed(a, 50000);
         }
     }
 
@@ -346,5 +346,5 @@ void EmergencyStop_Release(void)
     FSM_Context_t* c = FSM_GetContext();
     c->emergency_stop_active = false;
     DroneDoorFSM_ClearFault();
-    LOG_FSM("Emergency stop released, system back to IDLE");
+    // 状态转换由act_clear_fault决定，可能转到IDLE或FAULT（需要手动回零）
 }

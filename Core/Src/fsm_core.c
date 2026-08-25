@@ -14,6 +14,7 @@
 #include "sensor_detect.h"
 #include "can_comm.h"
 #include "log_system.h"
+#include "ui/ui_popup.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -102,8 +103,17 @@ static void act_clear_fault(FsmEventParam_t p)
     s_fsm.fault_code = FSM_FAULT_NONE;
     s_fsm.fault_cleared = true;
     s_fsm.emergency_stop_active = false;
-    /* 已回零则回 IDLE；未回零（如上电回零失败）则先强制回零 */
-    FSM_ChangeStateInternal(s_fsm.homed ? SYS_STATE_IDLE : SYS_STATE_HOMING);
+    /* 已回零则回 IDLE；未回零则进入FAULT状态并提示用户需要手动回零 */
+    if (s_fsm.homed) {
+        FSM_ChangeState(SYS_STATE_IDLE);
+    } else {
+        LOG_FSM("System requires manual homing. Please send home command.");
+        FSM_ChangeState(SYS_STATE_FAULT);
+        s_fsm.fault_code = 0; // 重新设置故障码为0，保持在FAULT状态但提示需要回零
+        
+        // 显示弹窗提示需要手动回零
+        UI_Popup_Show(POPUP_TYPE_MANUAL_HOMING);
+    }
 }
 static void act_estop_release(FsmEventParam_t p)
 {

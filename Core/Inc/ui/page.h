@@ -13,7 +13,7 @@ typedef struct {
     void (*create)(PageBase_t *self);                         /* 构建对象树（仅一次） */
     void (*show)(PageBase_t *self);                           /* 进入前台 */
     void (*hide)(PageBase_t *self);                           /* 离开前台 */
-    void (*refresh)(PageBase_t *self);                        /* 数据刷新（变化/手动触发） */
+    bool (*refresh)(PageBase_t *self);                        /* 数据刷新，返回 true=有变化需重绘 */
     bool (*input)(PageBase_t *self, const InputEvent_t *evt); /* 统一输入，返回 true=已处理 */
     void (*timer)(PageBase_t *self);                          /* 预留 20ms 节拍 */
 } PageOps_t;

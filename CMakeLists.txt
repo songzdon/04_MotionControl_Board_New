@@ -56,6 +56,8 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/fsm_states.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/motion_alg.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/param_storage.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/spi.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/spi_flash.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/system_control.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/led_control.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/log_system.c
@@ -72,6 +74,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/page_param.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/page_gpio.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/page_flow.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/ui_popup.c
     ${LVGL_SOURCES}
 )
 

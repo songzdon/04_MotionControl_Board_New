@@ -26,6 +26,7 @@
 #include "usart.h"
 #include "gpio.h"
 #include "fsmc.h"
+#include "spi.h"
 #include "motor_control.h"
 #include "sensor_detect.h"
 #include "can_comm.h"
@@ -127,6 +128,7 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
+  MX_SPI1_Init();
   MX_CAN1_Init();
   MX_IWDG_Init();
   MX_RTC_Init();

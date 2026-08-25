@@ -88,14 +88,14 @@ typedef struct {
 /* Exported constants --------------------------------------------------------*/
 /* USER CODE BEGIN EC */
 
-/* 运动算法参数 */
+/* 运动算法参数（全系统统一：速度上限50000，加速度范围100~5000默认1000，默认速度3000） */
 #define ALG_MIN_SPEED          200    // 最低速度 PPS
-#define ALG_MAX_SPEED          50000 // 最高速度 PPS (驱动器最大200000PPS)
-#define ALG_DEFAULT_SPEED      10000  // 默认速度 PPS
-#define ALG_DEFAULT_ACCELERATION      1000  // 最小加速度 PPS/s
-#define ALG_DEFAULT_DECELERATING      1000  // 最小减速度 PPS/s
-#define ALG_MIN_ACCELERATION   1000   // 最小加速度 PPS/s
-#define ALG_MAX_ACCELERATION   100000 // 最大加速度 PPS/s
+#define ALG_MAX_SPEED          50000UL // 最高速度 PPS (与MOTOR_MAX_PPS一致)
+#define ALG_DEFAULT_SPEED      3000   // 默认速度 PPS
+#define ALG_DEFAULT_ACCELERATION      1000  // 默认加速度 PPS/s
+#define ALG_DEFAULT_DECELERATING      1000  // 默认减速度 PPS/s
+#define ALG_MIN_ACCELERATION   100    // 最小加速度 PPS/s
+#define ALG_MAX_ACCELERATION   5000   // 最大加速度 PPS/s
 #define LEAD_MM        5U // 丝杆导程 mm
 #define SUBDIV_AXIS1        2000U      // M1 实际拨码值 D5 D8 为 on， D6 D7 为 0ff
 #define SUBDIV_AXIS2        2000U      // M2 实际拨码值 D5 D8 为 on， D6 D7 为 0ff

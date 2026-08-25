@@ -66,7 +66,7 @@ typedef struct {
 /* 硬件参数宏定义 */
 #define MOTOR_FULL_STEP_PER_ROT    300U
 //#define MOTOR_PULSE_PER_ROT        2000U  // 根据DM3522拨码修改PPR
-#define MOTOR_MAX_PPS              5000UL
+#define MOTOR_MAX_PPS              50000UL
 
 /* TIM硬件固定参数（复用tim.c配置） */
 #define MOTOR_TIM_PRESCALER        167U

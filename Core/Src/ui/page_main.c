@@ -183,10 +183,11 @@ static void page_create(PageBase_t *self)
 }
 
 /* ==================== 数据刷新（变化检测） ==================== */
-static void page_refresh(PageBase_t *self)
+static bool page_refresh(PageBase_t *self)
 {
     MainPriv_t *p = priv_of(self);
     char buf[80];
+    bool changed = false;
 
     SystemState_t state = DroneDoorFSM_GetCurrentState();
     bool estop = DroneDoorFSM_CheckEmergencyStop();
@@ -199,6 +200,7 @@ static void page_refresh(PageBase_t *self)
     static uint32_t last_uptime_sec = 0xFFFFFFFF;
     if (elapsed != last_uptime_sec) {
         last_uptime_sec = elapsed;
+        changed = true;
         sprintf(buf, "UP %02lu:%02lu:%02lu", (unsigned long)(elapsed/3600),
                 (unsigned long)((elapsed%3600)/60), (unsigned long)(elapsed%60));
         lv_label_set_text(p->uptime_label, buf);
@@ -208,6 +210,7 @@ static void page_refresh(PageBase_t *self)
     static SystemState_t last_state = (SystemState_t)0xFF;
     if (state != last_state) {
         last_state = state;
+        changed = true;
         lv_label_set_text(p->state_label, DroneDoorFSM_GetStateDescription(state));
         lv_obj_set_style_text_color(p->state_label, UI_StateColor(state), 0);
         UI_SetLed(p->state_led, UI_StateColor(state), 255);
@@ -217,6 +220,7 @@ static void page_refresh(PageBase_t *self)
     static bool last_estop = false;
     if (estop != last_estop) {
         last_estop = estop;
+        changed = true;
         lv_label_set_text(p->estop_label, estop ? "E-Stop: ON" : "E-Stop: OFF");
         lv_obj_set_style_text_color(p->estop_label, estop ? COLOR_RED : COLOR_DARKGRAY, 0);
         UI_SetLed(p->estop_led, estop ? COLOR_RED : lv_color_hex(0x888888), 255);
@@ -226,6 +230,7 @@ static void page_refresh(PageBase_t *self)
     static uint16_t last_fault = 0xFFFF;
     if (fault_code != last_fault) {
         last_fault = fault_code;
+        changed = true;
         if (fault_code == 0) lv_label_set_text(p->fault_label, "Fault: None");
         else { sprintf(buf, "Fault: 0x%04X", fault_code); lv_label_set_text(p->fault_label, buf); }
         lv_obj_set_style_text_color(p->fault_label, fault_code == 0 ? COLOR_GREEN : COLOR_RED, 0);
@@ -238,6 +243,7 @@ static void page_refresh(PageBase_t *self)
         int64_t pos = Alg_GetCurrentPulse(i);
         if (pos != last_pos[i]) {
             last_pos[i] = pos;
+            changed = true;
             int64_t mm = UI_PosToMm(i + 1, pos);
             sprintf(buf, "M%d:%ldmm,%ldpulse", i + 1, (long)mm, (long)pos);
             lv_label_set_text(p->pos_label[i], buf);
@@ -250,6 +256,7 @@ static void page_refresh(PageBase_t *self)
         uint32_t spd = Alg_GetCurrentSpeed(i);
         if (spd != last_speed[i]) {
             last_speed[i] = spd;
+            changed = true;
             uint32_t mms = UI_PpsToMms(i + 1, spd);
             sprintf(buf, "M%d:%lumm/s,%lupps", i + 1, (unsigned long)mms, (unsigned long)spd);
             lv_label_set_text(p->speed_label[i], buf);
@@ -266,6 +273,7 @@ static void page_refresh(PageBase_t *self)
         if (clamped != last_clamped[i] || open != last_open[i]) {
             last_clamped[i] = clamped;
             last_open[i] = open;
+            changed = true;
             const char *desc = clamped ? "CLAMPED!" : (open ? "Open" : "Closed");
             lv_color_t c = clamped ? COLOR_RED : (open ? COLOR_YELLOW : COLOR_GREEN);
             sprintf(buf, "Door%d: %s", i + 1, desc);
@@ -274,6 +282,8 @@ static void page_refresh(PageBase_t *self)
             UI_SetLed(p->door_led[i], c, 255);
         }
     }
+
+    return changed;
 }
 
 /* ==================== 生命周期 ==================== */

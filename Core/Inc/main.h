@@ -129,6 +129,8 @@ void Error_Handler(void);
 #define KEY4_GPIO_Port GPIOE
 #define TFT_BL_Pin GPIO_PIN_7
 #define TFT_BL_GPIO_Port GPIOC
+#define SPI1_CS_Pin GPIO_PIN_6
+#define SPI1_CS_GPIO_Port GPIOA
 /* USER CODE BEGIN Private defines */
 #define NUM_KEYS 5
 #define NUM_SENSORS 10

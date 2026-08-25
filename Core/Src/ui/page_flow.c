@@ -225,6 +225,11 @@ static void page_create(PageBase_t *self)
         lv_obj_set_style_radius(panel, 4, 0);
         lv_obj_set_style_pad_all(panel, 8, 0);
         lv_obj_clear_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
+        
+        // 设置面板为垂直flex容器，让行按顺序排列
+        lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(panel, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(panel, 4, 0);  // 行间距
 
         p->title[f] = lv_label_create(panel);
         lv_label_set_text(p->title[f], flow_titles[f]);
@@ -234,7 +239,7 @@ static void page_create(PageBase_t *self)
         for (int i = 0; i < FLOW_MAX_STEPS; i++) {
             const char *name = (f == 0) ? g_landing_names[i] : g_takeoff_names[i];
             lv_obj_t *row = lv_obj_create(panel);
-            lv_obj_set_size(row, 200, 32);
+            lv_obj_set_size(row, lv_pct(100), 32);  // 使用百分比宽度，确保适应面板
             lv_obj_set_style_bg_opa(row, LV_OPA_0, 0);
             lv_obj_set_style_border_width(row, 0, 0);
             lv_obj_set_style_pad_all(row, 0, 0);
@@ -243,11 +248,18 @@ static void page_create(PageBase_t *self)
             lv_obj_set_style_pad_left(row, 4, 0);
 
             p->led[f][i] = UI_LedCreate(row, COLOR_DIM, 14);
+            lv_obj_set_width(p->led[f][i], 20);  // 固定LED宽度
+            
             p->lbl[f][i] = lv_label_create(row);
             lv_label_set_text(p->lbl[f][i], name);
             lv_obj_set_style_text_color(p->lbl[f][i], COLOR_DIM, 0);
             lv_obj_set_style_text_font(p->lbl[f][i], UI_FONT_BODY, 0);
             lv_obj_set_style_pad_left(p->lbl[f][i], 6, 0);
+            lv_obj_set_width(p->lbl[f][i], lv_pct(90));  // 确保标签占满剩余空间
+            
+            // 确保LED和标签在同一行且不重叠
+            lv_obj_set_align(p->led[f][i], LV_ALIGN_LEFT_MID);
+            lv_obj_set_align(p->lbl[f][i], LV_ALIGN_LEFT_MID);
         }
     }
 
@@ -280,9 +292,10 @@ static void page_hide(PageBase_t *self)
     lv_obj_add_flag(self->root, LV_OBJ_FLAG_HIDDEN);
 }
 
-static void page_refresh(PageBase_t *self)
+static bool page_refresh(PageBase_t *self)
 {
     flow_apply(priv_of(self));
+    return false;  /* 流程状态变化由 FSM 状态变化触发整页重绘 */
 }
 
 /* ==================== 注册 ==================== */

@@ -195,14 +195,14 @@ void Alg_MotionInit(void)
     }
 
     uint32_t value;
-    /* 加载三轴标定参数（M1/M2/M3） */
+    /* 加载三轴标定参数（M1/M2/M3）：速度范围200~50000，加速度范围100~5000 */
     for (uint8_t hw = 1; hw <= 3; hw++) {
         uint8_t alg = hw - 1;
-        if (ParamStorage_Read(Calib_ParamId(hw, 0), &value, sizeof(value)) == STORAGE_OK && value >= 100 && value <= 5000)
+        if (ParamStorage_Read(Calib_ParamId(hw, 0), &value, sizeof(value)) == STORAGE_OK && value >= 200 && value <= 50000)
             g_calib[alg].home_speed = value;
         if (ParamStorage_Read(Calib_ParamId(hw, 1), &value, sizeof(value)) == STORAGE_OK && value >= 100 && value <= 5000)
             g_calib[alg].home_accel = value;
-        if (ParamStorage_Read(Calib_ParamId(hw, 2), &value, sizeof(value)) == STORAGE_OK && value >= 100 && value <= 5000)
+        if (ParamStorage_Read(Calib_ParamId(hw, 2), &value, sizeof(value)) == STORAGE_OK && value >= 200 && value <= 50000)
             g_calib[alg].end_speed = value;
         if (ParamStorage_Read(Calib_ParamId(hw, 3), &value, sizeof(value)) == STORAGE_OK && value >= 100 && value <= 5000)
             g_calib[alg].end_accel = value;

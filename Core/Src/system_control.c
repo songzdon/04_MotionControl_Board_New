@@ -14,6 +14,7 @@
 #include "usart.h"
 #include "ui/app.h"
 #include "ui/input.h"
+#include "ui/ui_popup.h"
 #include "param_storage.h"
 #include "tftlcd.h"
 #include "lvgl.h"
@@ -205,6 +206,37 @@ uint32_t System_GetResetReason(void)
     return reason;
 }
 
+/* 正常上电后待显示的手动回零弹窗标志（UI初始化完成后显示） */
+static bool s_manual_homing_popup_pending = false;
+
+/**
+ * @brief  UI初始化完成后调用：若正常上电需要手动回零，显示弹窗提示
+ * @note   必须在 lv_init / App_Init 之后调用
+ */
+void System_CheckStartupPopup(void)
+{
+    if (s_manual_homing_popup_pending) {
+        s_manual_homing_popup_pending = false;
+        UI_Popup_Show(POPUP_TYPE_MANUAL_HOMING);
+    }
+}
+
+/**
+ * @brief  判定复位是否为真正的异常复位（保留看门狗检测功能）
+ * @param  reason 复位原因位掩码
+ * @retval true=异常复位（看门狗/纯软件复位）, false=正常复位（上电/引脚/烧写器复位）
+ * @note   烧写器下载程序后复位为 SOFT+PIN 组合，视为正常，避免误进 FAULT
+ */
+static bool IsAbnormalReset(uint32_t reason)
+{
+    /* 看门狗复位：程序跑飞/死机，确认为异常 */
+    if (reason & (RST_REASON_IWDG | RST_REASON_WWDG)) return true;
+    /* 纯软件复位（无引脚复位）：程序主动软复位，确认为异常 */
+    if ((reason & RST_REASON_SOFT) && !(reason & RST_REASON_PIN)) return true;
+    /* 其余：上电(POR)、引脚复位(PIN)、烧写复位(SOFT+PIN) → 正常 */
+    return false;
+}
+
 /**
  * @brief  上电安全恢复调度（在 DroneDoorFSM_Init 之后调用一次）
  * @note   开环步进电机断电后绝对位置不可知，故任何上电都必须强制回零；
@@ -215,7 +247,7 @@ void System_StartupRecovery(void)
     uint32_t reason = System_GetResetReason();
     FSM_Context_t* c = FSM_GetContext();
 
-    if (reason & RST_REASON_ABNORMAL)
+    if (IsAbnormalReset(reason))
     {
         /* 异常复位：记录看门狗故障码，进 FAULT 等待人工清除 */
         c->fault_code = FAULT_CODE_WATCHDOG_RESET;
@@ -226,9 +258,10 @@ void System_StartupRecovery(void)
     }
     else
     {
-        /* 正常上电：强制三轴回零建立位置基准 */
-        FSM_ChangeState(SYS_STATE_HOMING);
-        LOG_FSM("Normal power-on, enter HOMING (home all axes)");
+        /* 正常上电：不自动回零，进入 IDLE 并标记待显示手动回零弹窗（UI初始化后显示） */
+        FSM_ChangeState(SYS_STATE_IDLE);
+        s_manual_homing_popup_pending = true;
+        LOG_FSM("Normal power-on, manual homing required (user action)");
     }
 }
 
@@ -258,6 +291,7 @@ void InitializeModularSystem(void)
     App_Init();                     // 构建全部页面并显示首页
     App_LoadParams();               // 从FSM/EEPROM加载保存的参数到参数模型
     App_RequestRefresh();           // 首屏刷新
+    System_CheckStartupPopup();     // UI就绪后显示上电手动回零提示弹窗
     printf("ui initialized\r\n");
 }
 

@@ -233,11 +233,12 @@ static void page_create(PageBase_t *self)
 }
 
 /* ==================== 数据刷新 ==================== */
-static void page_refresh(PageBase_t *self)
+static bool page_refresh(PageBase_t *self)
 {
     GpioPriv_t *p = priv_of(self);
     if (p->view == 0) refresh_input(p);
     else              refresh_output(p);
+    return true;   /* GPIO 状态需实时显示 */
 }
 
 /* ==================== 生命周期 ==================== */

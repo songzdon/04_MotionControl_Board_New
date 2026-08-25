@@ -19,6 +19,8 @@
 #include "drone_door_fsm.h"
 #include "motion_alg.h"
 #include "log_system.h"
+#include "param_storage.h"
+#include "ui/ui_popup.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -44,6 +46,14 @@ static bool cmd_parse_axis(const char* str, uint8_t* axis)
 /* ===================== 业务命令（→ 状态机事件） ===================== */
 static void cmd_open(int argc, char **argv)
 {
+    // 回零检查：如果系统未回零，显示弹窗并阻止操作
+    bool all_homed = Alg_CalibIsOriginValid(1) && Alg_CalibIsOriginValid(2) && Alg_CalibIsOriginValid(3);
+    if (!all_homed) {
+        UI_Popup_Show(POPUP_TYPE_MANUAL_HOMING);
+        printf("Manual homing required before opening doors\r\n");
+        return;
+    }
+    
     if (argc < 2) {
         printf("Usage: open <landing|takeoff>\r\n");
         return;
@@ -61,6 +71,14 @@ static void cmd_open(int argc, char **argv)
 
 static void cmd_close(int argc, char **argv)
 {
+    // 回零检查：如果系统未回零，显示弹窗并阻止操作
+    bool all_homed = Alg_CalibIsOriginValid(1) && Alg_CalibIsOriginValid(2) && Alg_CalibIsOriginValid(3);
+    if (!all_homed) {
+        UI_Popup_Show(POPUP_TYPE_MANUAL_HOMING);
+        printf("Manual homing required before closing doors\r\n");
+        return;
+    }
+    
     (void)argc; (void)argv;
     FSM_DispatchEvent(EVT_CLOSE, (FsmEventParam_t){0});
     printf("Close sequence started\r\n");
@@ -267,8 +285,8 @@ static void cmd_calib_param(int argc, char **argv)
     }
     unsigned long speed = strtoul(argv[3], NULL, 10);
     unsigned long accel = strtoul(argv[4], NULL, 10);
-    if (speed < 100 || speed > 5000 || accel < 100 || accel > 5000) {
-        printf("Parameter range: speed 100~5000, accel 100~5000\r\n");
+    if (speed < 200 || speed > 50000 || accel < 100 || accel > 5000) {
+        printf("Parameter range: speed 200~50000, accel 100~5000\r\n");
         return;
     }
     Alg_CalibSetParam(axis, is_home, (uint16_t)speed, (uint16_t)accel);
@@ -282,6 +300,185 @@ static void cmd_calib_params(int argc, char **argv)
         return;
     }
     Alg_CalibPrintParams(axis);
+}
+
+/* ===================== 参数通用读写命令 ===================== */
+/* 按ID(十进制/0x十六进制)或名称解析参数ID */
+static bool param_parse_id(const char* str, uint16_t* out_id)
+{
+    if (!str || !*str) return false;
+
+    char* end = NULL;
+    long v;
+    if (strncmp(str, "0x", 2) == 0 || strncmp(str, "0X", 2) == 0)
+        v = strtol(str, &end, 16);
+    else
+        v = strtol(str, &end, 10);
+
+    if (end && *end == '\0' && v >= 0x0001 && v <= 0x0035)
+    {
+        *out_id = (uint16_t)v;
+        return true;
+    }
+
+    /* 按参数名查找 */
+    for (uint16_t id = 0x0001; id <= 0x0035; id++)
+    {
+        Parameter_t p;
+        if (ParamStorage_GetInfo(id, &p) == STORAGE_OK &&
+            strcmp(p.param_name, str) == 0)
+        {
+            *out_id = id;
+            return true;
+        }
+    }
+    return false;
+}
+
+/* 解析数值（0x前缀按16进制，否则10进制） */
+static unsigned long param_parse_value(const char* str)
+{
+    if (strncmp(str, "0x", 2) == 0 || strncmp(str, "0X", 2) == 0)
+        return strtoul(str, NULL, 16);
+    return strtoul(str, NULL, 10);
+}
+
+/* 打印单个参数值 */
+static void param_print_value(uint16_t id, const Parameter_t* p)
+{
+    uint8_t buf[8] = {0};
+    if (ParamStorage_Read(id, buf, p->data_size) != STORAGE_OK)
+    {
+        printf("0x%04X %-20s = <unavailable>\r\n", id, p->param_name);
+        return;
+    }
+    printf("0x%04X %-20s = ", id, p->param_name);
+    switch (p->param_type)
+    {
+        case PARAM_TYPE_UINT8:  printf("%u\r\n", buf[0]); break;
+        case PARAM_TYPE_UINT16: printf("%u\r\n", *(uint16_t*)buf); break;
+        case PARAM_TYPE_UINT32: printf("%lu\r\n", (unsigned long)*(uint32_t*)buf); break;
+        case PARAM_TYPE_FLOAT:  printf("%f\r\n", (double)*(float*)buf); break;
+        case PARAM_TYPE_BOOL:   printf("%s\r\n", buf[0] ? "true" : "false"); break;
+        case PARAM_TYPE_STRING: printf("%s\r\n", (char*)buf); break;
+        default:                printf("?\r\n"); break;
+    }
+}
+
+static void cmd_param_get(int argc, char **argv)
+{
+    /* 无参数：列出全部参数 */
+    if (argc < 2)
+    {
+        printf("=== Parameter List ===\r\n");
+        for (uint16_t id = 0x0001; id <= 0x0035; id++)
+        {
+            Parameter_t p;
+            if (ParamStorage_GetInfo(id, &p) != STORAGE_OK) continue;
+            param_print_value(id, &p);
+        }
+        return;
+    }
+
+    /* 指定参数 */
+    uint16_t id;
+    if (!param_parse_id(argv[1], &id))
+    {
+        printf("Unknown parameter: %s\r\n", argv[1]);
+        return;
+    }
+    Parameter_t p;
+    if (ParamStorage_GetInfo(id, &p) != STORAGE_OK)
+    {
+        printf("Parameter 0x%04X not found\r\n", id);
+        return;
+    }
+    param_print_value(id, &p);
+}
+
+static void cmd_param_set(int argc, char **argv)
+{
+    if (argc < 3)
+    {
+        printf("Usage: param_set <id|name> <value>\r\n");
+        return;
+    }
+    uint16_t id;
+    if (!param_parse_id(argv[1], &id))
+    {
+        printf("Unknown parameter: %s\r\n", argv[1]);
+        return;
+    }
+    Parameter_t p;
+    if (ParamStorage_GetInfo(id, &p) != STORAGE_OK)
+    {
+        printf("Parameter 0x%04X not found\r\n", id);
+        return;
+    }
+    if (p.access_mode == PARAM_ACCESS_READ_ONLY)
+    {
+        printf("Parameter 0x%04X is read-only\r\n", id);
+        return;
+    }
+
+    uint8_t buf[8] = {0};
+    bool ok = true;
+    switch (p.param_type)
+    {
+        case PARAM_TYPE_UINT8:
+        {
+            unsigned long v = param_parse_value(argv[2]);
+            if (v > 0xFF) ok = false;
+            else buf[0] = (uint8_t)v;
+            break;
+        }
+        case PARAM_TYPE_UINT16:
+        {
+            unsigned long v = param_parse_value(argv[2]);
+            if (v > 0xFFFF) ok = false;
+            else *(uint16_t*)buf = (uint16_t)v;
+            break;
+        }
+        case PARAM_TYPE_UINT32:
+            *(uint32_t*)buf = (uint32_t)param_parse_value(argv[2]);
+            break;
+        case PARAM_TYPE_FLOAT:
+            *(float*)buf = strtof(argv[2], NULL);
+            break;
+        case PARAM_TYPE_BOOL:
+            if (strcmp(argv[2], "true") == 0 || strcmp(argv[2], "1") == 0) buf[0] = 1;
+            else if (strcmp(argv[2], "false") == 0 || strcmp(argv[2], "0") == 0) buf[0] = 0;
+            else ok = false;
+            break;
+        case PARAM_TYPE_STRING:
+            if (strlen(argv[2]) >= p.data_size) ok = false;
+            else memcpy(buf, argv[2], strlen(argv[2]) + 1);
+            break;
+        default:
+            ok = false;
+            break;
+    }
+    if (!ok)
+    {
+        printf("Invalid value for parameter: %s\r\n", p.param_name);
+        return;
+    }
+
+    StorageResult_t r = ParamStorage_Write(id, buf, p.data_size);
+    if (r == STORAGE_OK)
+        printf("Parameter 0x%04X %-20s set OK\r\n", id, p.param_name);
+    else
+        printf("Parameter set failed: %d\r\n", (int)r);
+}
+
+static void cmd_param_reset(int argc, char **argv)
+{
+    (void)argc; (void)argv;
+    StorageResult_t r = ParamStorage_ResetToDefaults();
+    if (r == STORAGE_OK)
+        printf("Parameters reset to defaults OK\r\n");
+    else
+        printf("Parameter reset failed: %d\r\n", (int)r);
 }
 
 /* ===================== 测试命令（旁路） ===================== */
@@ -357,6 +554,11 @@ const CmdEntry_t g_cmd_table[] = {
     { CMD_CALIB_SAVE,    "calib_save",    CMD_STATE_IDLE_DEBUG, 1, cmd_calib_save    },
     { CMD_CALIB_PARAM,   "calib_param",   CMD_STATE_IDLE_DEBUG, 4, cmd_calib_param   },
     { CMD_CALIB_PARAMS,  "calib_params",  CMD_STATE_ALL,        1, cmd_calib_params  },
+
+    /* ---- 参数通用读写命令 ---- */
+    { CMD_PARAM_GET,     "param_get",     CMD_STATE_ALL,        0, cmd_param_get     },
+    { CMD_PARAM_SET,     "param_set",     CMD_STATE_ALL,        2, cmd_param_set     },
+    { CMD_PARAM_RESET,   "param_reset",   CMD_STATE_ALL,        0, cmd_param_reset   },
 
     /* ---- 测试命令（旁路） ---- */
     { CMD_MOTOR,        "motor",     CMD_STATE_IDLE_DEBUG, 4, cmd_motor },

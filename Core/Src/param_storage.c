@@ -19,7 +19,7 @@
 
 /* Includes ------------------------------------------------------------------*/
 #include "param_storage.h"
-#include "stm32f4xx_hal_flash.h"
+#include "spi_flash.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -30,6 +30,9 @@
 /* Private defines -----------------------------------------------------------*/
 /* USER CODE BEGIN PD */
 
+/* SPI Flash 扇区大小（W25Q64 每扇区 4KB） */
+#define FLASH_SECTOR_SIZE           4096U
+
 /* USER CODE END PD */
 
 /* Private variables ---------------------------------------------------------*/
@@ -37,12 +40,12 @@
 
 /* 系统参数实例 */
 static SystemParameters_t system_params = {
-    .default_motor_speeds = {500, 500, 500},      // 默认500 pulse/s
+    .default_motor_speeds = {3000, 3000, 3000},      // 默认3000 PPS（全系统统一）
     .default_motor_directions = {1, 1, 1},      // 默认正方向
     .fault_flags = 0,                            // 无故障
     .z_home_position = 0,                        // Z轴原点位置
-    .motor_max_speeds = {5000, 5000, 5000},        // 最大5000 pulse/s
-    .motor_accelerations = {20000, 20000, 20000}, // 加速度 20000 pulse/s²
+    .motor_max_speeds = {50000, 50000, 50000},        // 最大50000 PPS（与MOTOR_MAX_PPS一致）
+    .motor_accelerations = {1000, 1000, 1000}, // 加速度 1000 PPS/s²（范围100~5000）
     .system_config = 0,                          // 系统配置
     .reserved = {0}
 };
@@ -51,7 +54,7 @@ static SystemParameters_t system_params = {
 static UserParameters_t user_params = {
     .user_axis_offset = {0, 0, 0},
     .user_scale_factors = {1000, 1000, 1000},   // 比例系数1000 (1.0)
-    .user_limit_speeds = {1000, 1000, 1000},    // 限制速度
+    .user_limit_speeds = {3000, 3000, 3000},    // 限制速度（与默认速度一致）
     .user_reserved = {0}
 };
 
@@ -194,9 +197,7 @@ static StorageResult_t ReadParameterBlock(uint32_t address, void* data, uint16_t
 static StorageResult_t InitializeParameterTable(void);
 static StorageResult_t VerifyParameterBlock(const void* data, uint16_t size);
 
-/* EEPROM操作封装 */
-static StorageResult_t EEPROM_Unlock(void);
-static StorageResult_t EEPROM_Lock(void);
+/* EEPROM操作封装（SPI Flash，无需解锁） */
 static StorageResult_t EEPROM_WriteData(uint32_t address, const void* data, uint16_t size);
 static StorageResult_t EEPROM_EraseSector(uint32_t address);
 
@@ -251,6 +252,9 @@ StorageResult_t ParamStorage_Init(void)
         return STORAGE_INVALID_PARAM;
     }
     
+    // 初始化 SPI Flash（读取ID验证）
+    sFLASH_Init();
+    
     // 初始化存储系统状态
     storage_state.initialized = false;
     storage_state.eeprom_ready = false;
@@ -273,6 +277,35 @@ StorageResult_t ParamStorage_Init(void)
     {
         printf("Parameter table initialization failed: %d\r\n", result);
         return result;
+    }
+    
+    /* 首次使用或存在旧数据残留（如之前存过固件）：擦除全部参数区并写入初始化标记 */
+    uint32_t magic = 0;
+    sFLASH_ReadBuffer((uint8_t*)&magic, STORAGE_MAGIC_ADDR, sizeof(magic));
+    if (magic != STORAGE_MAGIC_VALUE)
+    {
+        printf("SPI Flash first init: clearing old parameter data...\r\n");
+        sFLASH_EraseSector(0x000000);  /* 默认参数区 */
+        sFLASH_EraseSector(0x001000);  /* 用户参数区 */
+        sFLASH_EraseSector(0x002000);  /* 临时参数区 */
+        sFLASH_EraseSector(0x003000);  /* UI参数区 (扇区3) */
+        sFLASH_EraseSector(0x004000);  /* UI参数区 (扇区4) */
+
+        /* 写入初始化标记 */
+        uint8_t magic_buf[4] = {
+            (uint8_t)((STORAGE_MAGIC_VALUE >>  0) & 0xFF),
+            (uint8_t)((STORAGE_MAGIC_VALUE >>  8) & 0xFF),
+            (uint8_t)((STORAGE_MAGIC_VALUE >> 16) & 0xFF),
+            (uint8_t)((STORAGE_MAGIC_VALUE >> 24) & 0xFF)
+        };
+        sFLASH_WriteBuffer(magic_buf, STORAGE_MAGIC_ADDR, sizeof(magic_buf));
+
+        /* 主动写入系统/用户默认参数（不能依赖 LoadAll 的校验检测：
+         * UINT32 参数全 0xFF 时校验和恰好等于 0xFFFFFFFF 会被误判为"有效"） */
+        LoadDefaultSystemParams();
+        LoadDefaultUserParams();
+        ParamStorage_SaveAll();
+        printf("Default parameters written\r\n");
     }
     
     // 加载所有参数
@@ -301,10 +334,14 @@ StorageResult_t ParamStorage_LoadAll(void)
     
     printf("Loading all parameters...\r\n");
     
+    bool sys_failed = false;
+    bool user_failed = false;
+    
     // 读取系统参数
     StorageResult_t result = ParamStorage_GetSystemParams(&system_params);
     if(result != STORAGE_OK)
     {
+        sys_failed = true;
         printf("System params load failed: %d\r\n", result);
         // 使用默认参数
         LoadDefaultSystemParams();
@@ -314,9 +351,18 @@ StorageResult_t ParamStorage_LoadAll(void)
     result = ParamStorage_GetUserParams(&user_params);
     if(result != STORAGE_OK)
     {
+        user_failed = true;
         printf("User params load failed: %d\r\n", result);
         // 使用默认参数
         LoadDefaultUserParams();
+    }
+    
+    /* 首次使用或存储区数据无效（如旧固件残留）：自动将默认值写入 SPI Flash，
+     * 避免每次上电都校验失败 */
+    if (sys_failed || user_failed)
+    {
+        printf("Parameters invalid, initializing SPI Flash with defaults...\r\n");
+        ParamStorage_SaveAll();
     }
     
     printf("All parameters loaded\r\n");
@@ -355,7 +401,7 @@ StorageResult_t ParamStorage_SaveAll(void)
 
 /**
  * @brief  重置参数到默认值
- * @retval 存储操作结果
+ * @note   覆盖系统/用户/UI可调/三轴标定全部参数区
  */
 StorageResult_t ParamStorage_ResetToDefaults(void)
 {
@@ -367,8 +413,68 @@ StorageResult_t ParamStorage_ResetToDefaults(void)
     LoadDefaultSystemParams();
     LoadDefaultUserParams();
     
-    // 保存默认参数
+    // 保存系统+用户参数
     StorageResult_t result = ParamStorage_SaveAll();
+    if(result != STORAGE_OK)
+    {
+        printf("System/User params reset failed: %d\r\n", result);
+        return result;
+    }
+    
+    // UI可调运动参数默认值（与 drone_door_fsm.h 默认一致）
+    uint16_t ui_defaults[][2] = {
+        {PARAM_ID_CENTER_DISTANCE,   50},     /* 归中距离 mm */
+        {PARAM_ID_DOOR_SPEED,        3000},   /* 开门速度 PPS */
+        {PARAM_ID_DOOR_CLOSE_SPEED,  3000},   /* 关门速度 PPS */
+        {PARAM_ID_ACCELERATION,      1000},   /* 加减速度 PPS/s */
+        {PARAM_ID_DOOR_OPEN_POS,     10},     /* 开门位置 mm */
+        {PARAM_ID_CENTER_PUSH_SPEED, 3000},   /* 归中推出速度 PPS */
+        {PARAM_ID_HOME_SEARCH_SPEED, 3000},   /* 回零搜索速度 PPS */
+        {PARAM_ID_CENTER_DIR,        0},      /* 归中方向 0=反向 */
+    };
+    for (uint8_t i = 0; i < sizeof(ui_defaults)/sizeof(ui_defaults[0]); i++)
+    {
+        uint16_t id = ui_defaults[i][0];
+        Parameter_t* p = FindParameterById(id);
+        if (p == NULL) continue;
+        uint16_t val = ui_defaults[i][1];
+        if (ParamStorage_Write(id, &val, p->data_size) != STORAGE_OK)
+        {
+            printf("UI param 0x%04X reset failed\r\n", id);
+            result = STORAGE_WRITE_FAILED;
+        }
+    }
+    
+    // 三轴标定参数默认值（速度/加速度按统一范围；坐标清零、标志无效）
+    /* ID布局连续：M1=0x001E~0x0025, M2=0x0026~0x002D, M3=0x002E~0x0035
+     * 字段顺序: home_speed, home_accel, end_speed, end_accel,
+     *           origin_pulse, end_pulse, current_pulse, calib_flags */
+    for (uint8_t hw = 0; hw < 3; hw++)
+    {
+        const uint32_t calib_vals[8] = {
+            3000,   /* home_speed */
+            1000,   /* home_accel */
+            3000,   /* end_speed */
+            1000,   /* end_accel */
+            0,      /* origin_pulse */
+            0,      /* end_pulse */
+            0,      /* current_pulse */
+            0       /* calib_flags: 0=未标定 */
+        };
+        for (uint8_t j = 0; j < 8; j++)
+        {
+            uint16_t id = (uint16_t)(PARAM_ID_M1_HOME_SPEED + hw * 8 + j);
+            Parameter_t* p = FindParameterById(id);
+            if (p == NULL) continue;
+            uint32_t val = calib_vals[j];
+            if (ParamStorage_Write(id, &val, p->data_size) != STORAGE_OK)
+            {
+                printf("Calib param 0x%04X reset failed\r\n", id);
+                result = STORAGE_WRITE_FAILED;
+            }
+        }
+    }
+    
     if(result == STORAGE_OK)
     {
         printf("Parameters reset to defaults\r\n");
@@ -1105,8 +1211,8 @@ static StorageResult_t ReadParameterBlock(uint32_t address, void* data, uint16_t
 {
     if(data == NULL || size == 0) return STORAGE_INVALID_PARAM;
     
-    // 直接读取Flash内存
-    memcpy(data, (void*)address, size);
+    // 从 SPI Flash 读取
+    sFLASH_ReadBuffer((uint8_t*)data, address, size);
     
     return STORAGE_OK;
 }
@@ -1132,20 +1238,20 @@ static StorageResult_t InitializeParameterTable(void)
  */
 static void LoadDefaultSystemParams(void)
 {
-    system_params.default_motor_speeds[0] = 500;     // Motor1默认转速
-    system_params.default_motor_speeds[1] = 500;     // Motor2默认转速
-    system_params.default_motor_speeds[2] = 500;     // Motor3默认转速
+    system_params.default_motor_speeds[0] = 3000;     // Motor1默认转速（全系统统一）
+    system_params.default_motor_speeds[1] = 3000;     // Motor2默认转速
+    system_params.default_motor_speeds[2] = 3000;     // Motor3默认转速
     system_params.default_motor_directions[0] = 1;    // Motor1默认方向
     system_params.default_motor_directions[1] = 1;    // Motor2默认方向
     system_params.default_motor_directions[2] = 1;    // Motor3默认方向
     system_params.fault_flags = 0;                   // 无故障
     system_params.z_home_position = 0;                // Z轴原点位置
-    system_params.motor_max_speeds[0] = 5000;         // Motor1最大速度
-    system_params.motor_max_speeds[1] = 5000;         // Motor2最大速度
-    system_params.motor_max_speeds[2] = 5000;         // Motor3最大速度
-    system_params.motor_accelerations[0] = 20000;     // Motor1加速度
-    system_params.motor_accelerations[1] = 20000;    // Motor2加速度
-    system_params.motor_accelerations[2] = 20000;    // Motor3加速度
+    system_params.motor_max_speeds[0] = 50000;         // Motor1最大速度（与MOTOR_MAX_PPS一致）
+    system_params.motor_max_speeds[1] = 50000;         // Motor2最大速度
+    system_params.motor_max_speeds[2] = 50000;         // Motor3最大速度
+    system_params.motor_accelerations[0] = 1000;     // Motor1加速度（范围100~5000）
+    system_params.motor_accelerations[1] = 1000;    // Motor2加速度
+    system_params.motor_accelerations[2] = 1000;    // Motor3加速度
     system_params.system_config = 0;                  // 系统配置
     
     printf("Default system parameters loaded\r\n");
@@ -1163,9 +1269,9 @@ static void LoadDefaultUserParams(void)
     user_params.user_scale_factors[0] = 1000;        // X轴比例系数
     user_params.user_scale_factors[1] = 1000;        // Y轴比例系数
     user_params.user_scale_factors[2] = 1000;        // Z轴比例系数
-    user_params.user_limit_speeds[0] = 1000;          // X轴限制速度
-    user_params.user_limit_speeds[1] = 1000;          // Y轴限制速度
-    user_params.user_limit_speeds[2] = 1000;          // Z轴限制速度
+    user_params.user_limit_speeds[0] = 3000;          // X轴限制速度（与默认速度一致）
+    user_params.user_limit_speeds[1] = 3000;          // Y轴限制速度
+    user_params.user_limit_speeds[2] = 3000;          // Z轴限制速度
     
     printf("Default user parameters loaded\r\n");
 }
@@ -1307,61 +1413,20 @@ uint32_t ParamStorage_CalculateChecksum(const void* data, uint16_t size)
     return checksum;
 }
 
-/* 检查EEPROM状态 */
+/* 检查EEPROM状态（SPI Flash） */
 bool ParamStorage_CheckEEPROMStatus(void)
 {
-    // 检查Flash锁定状态
-    if(FLASH->CR & FLASH_CR_LOCK)
+    uint32_t id = sFLASH_ReadID();
+    if (id != sFLASH_ID_W25Q64 && id != sFLASH_ID_W25Q128)
     {
-        // Flash被锁定，尝试解锁
-        if(FLASH->KEYR != 0x45670123)
-        {
-            FLASH->KEYR = 0x45670123;
-        }
-        if(FLASH->KEYR != 0xCDEF89AB)
-        {
-            FLASH->KEYR = 0xCDEF89AB;
-        }
-        
-        if(FLASH->CR & FLASH_CR_LOCK)
-        {
-            printf("Flash unlock failed\r\n");
-            return false;
-        }
-    }
-    
-    // 检查Flash就绪状态
-    if(FLASH->SR & FLASH_SR_BSY)
-    {
-        printf("Flash busy\r\n");
+        printf("SPI Flash not ready, ID=0x%06lX\r\n", (unsigned long)id);
         return false;
     }
-    
-    // 检查是否有错误
-    if(FLASH->SR & (FLASH_SR_WRPERR | FLASH_SR_PGAERR | FLASH_SR_PGPERR | FLASH_SR_PGSERR))
-    {
-        printf("Flash error detected\r\n");
-        return false;
-    }
-    
     printf("EEPROM status OK\r\n");
     return true;
 }
 
-
-
-/* 模拟EEPROM操作函数 */
-static StorageResult_t EEPROM_Unlock(void)
-{
-    HAL_FLASH_Unlock();
-    return STORAGE_OK;
-}
-
-static StorageResult_t EEPROM_Lock(void)
-{
-    HAL_FLASH_Lock();
-    return STORAGE_OK;
-}
+/* 模拟EEPROM操作函数（SPI Flash，无需解锁） */
 
 /* ==================== EEPROM 写前擦除管理 ==================== */
 /* 扇区重写备份条目（同扇区所有参数的当前值，用于擦除后恢复） */
@@ -1374,7 +1439,7 @@ typedef struct {
 static EEPROM_BackupEntry_t eeprom_backup[64];
 static uint16_t eeprom_backup_count = 0;
 
-/* 备份参数扇区内所有参数当前值（从 Flash 读取，无需解锁） */
+/* 备份参数扇区内所有参数当前值（从 SPI Flash 读取） */
 static void EEPROM_BackupAllParams(void)
 {
     eeprom_backup_count = 0;
@@ -1385,32 +1450,27 @@ static void EEPROM_BackupAllParams(void)
         e->address = p->address;
         e->size = (uint16_t)((p->data_size + sizeof(uint32_t) + 3U) & ~3U);
         if (e->size > sizeof(e->data)) e->size = sizeof(e->data);
-        memcpy(e->data, (void*)e->address, e->size);
+        sFLASH_ReadBuffer(e->data, e->address, e->size);
     }
 }
 
-/* 原始逐字编程+验证（假定目标已解锁且可写/已擦除，size 需 4 对齐） */
+/* 原始块写入+验证（假定目标扇区已擦除，size 需 4 对齐） */
 static StorageResult_t EEPROM_ProgramWords(uint32_t address, const uint8_t* data, uint16_t size)
 {
-    const uint32_t *src = (const uint32_t *)data;
-    uint16_t words = size / 4;
-    for (uint16_t i = 0; i < words; i++)
+    uint8_t verify[PARAM_BLOCK_SIZE];
+    sFLASH_WriteBuffer((uint8_t*)data, address, size);
+    sFLASH_ReadBuffer(verify, address, size);
+    if (memcmp(verify, data, size) != 0)
     {
-        if (HAL_FLASH_Program(FLASH_TYPEPROGRAM_WORD, address + i * 4, src[i]) != HAL_OK)
-        {
-            return STORAGE_WRITE_FAILED;
-        }
-        if (*(volatile uint32_t *)(address + i * 4) != src[i])
-        {
-            return STORAGE_VERIFY_FAILED;
-        }
+        return STORAGE_VERIFY_FAILED;
     }
     return STORAGE_OK;
 }
 
-/* 整扇区重写：备份全部参数 → 擦除扇区 → 重写（含本次新数据覆盖目标参数） */
+/* 整扇区重写：备份全部参数 → 擦除目标扇区 → 重写该扇区内参数 */
 static StorageResult_t EEPROM_RewriteSector(uint32_t target_address, const uint8_t* new_data, uint16_t new_size)
 {
+    uint32_t sector_base = target_address & ~(uint32_t)(FLASH_SECTOR_SIZE - 1);
     EEPROM_BackupAllParams();
 
     // 用本次新数据覆盖目标参数备份
@@ -1424,23 +1484,22 @@ static StorageResult_t EEPROM_RewriteSector(uint32_t target_address, const uint8
         }
     }
 
-    // 擦除参数扇区（默认区/用户区/UI 区都在扇区 7：0x08080000）
-    StorageResult_t result = EEPROM_EraseSector(STORAGE_AREA_DEFAULT_START);
-    if (result != STORAGE_OK) return result;
+    // 擦除目标参数所在扇区（4KB）
+    sFLASH_EraseSector(sector_base);
 
-    // 重写所有参数
-    result = EEPROM_Unlock();
-    if (result != STORAGE_OK) return result;
+    // 重写属于该扇区的所有参数
     for (uint16_t i = 0; i < eeprom_backup_count; i++)
     {
-        result = EEPROM_ProgramWords(eeprom_backup[i].address, eeprom_backup[i].data, eeprom_backup[i].size);
+        if ((eeprom_backup[i].address & ~(uint32_t)(FLASH_SECTOR_SIZE - 1)) != sector_base)
+            continue;
+        StorageResult_t result = EEPROM_ProgramWords(eeprom_backup[i].address,
+                                                     eeprom_backup[i].data,
+                                                     eeprom_backup[i].size);
         if (result != STORAGE_OK)
         {
-            EEPROM_Lock();
             return result;
         }
     }
-    EEPROM_Lock();
     return STORAGE_OK;
 }
 
@@ -1465,67 +1524,34 @@ static StorageResult_t EEPROM_WriteData(uint32_t address, const void* data, uint
     memcpy(align_buf, data, size);
     while (size < aligned_size) align_buf[size++] = 0xFF;
 
-    // 检测是否存在 0->1 位冲突（需要先擦除扇区）
+    // 检测是否存在 0->1 位冲突（SPI Flash 写只能 1->0，冲突需先擦除扇区）
     bool need_erase = false;
+    uint8_t cur_buf[PARAM_BLOCK_SIZE];
+    sFLASH_ReadBuffer(cur_buf, address, aligned_size);
     for (uint16_t i = 0; i < aligned_size / 4; i++)
     {
-        uint32_t cur = *(volatile uint32_t *)(address + i * 4);
-        uint32_t newv = ((const uint32_t *)align_buf)[i];
+        uint32_t cur = ((uint32_t*)cur_buf)[i];
+        uint32_t newv = ((uint32_t*)align_buf)[i];
         if ((~cur & newv) != 0) { need_erase = true; break; }
     }
 
     if (need_erase)
     {
-        // 备份+擦除+重写整个参数扇区（内部管理解锁）
+        // 备份+擦除+重写整个参数扇区
         return EEPROM_RewriteSector(address, align_buf, aligned_size);
     }
 
-    // 无需擦除：直接逐字编程
-    StorageResult_t result = EEPROM_Unlock();
-    if (result != STORAGE_OK) return result;
-    result = EEPROM_ProgramWords(address, align_buf, aligned_size);
-    EEPROM_Lock();
-    return result;
+    // 无需擦除：直接块写入（sFLASH_WriteBuffer 内部处理跨页）
+    return EEPROM_ProgramWords(address, align_buf, aligned_size);
 }
 
 /**
- * @brief  擦除包含指定地址的Flash扇区
+ * @brief  擦除指定地址所在 SPI Flash 扇区（4KB）
  */
 static StorageResult_t EEPROM_EraseSector(uint32_t address)
 {
-    StorageResult_t result = EEPROM_Unlock();
-    if (result != STORAGE_OK) return result;
-
-    // 根据地址计算STM32F407的扇区号
-    uint8_t sector;
-    if (address < 0x08004000)          sector = 0;
-    else if (address < 0x08008000)     sector = 1;
-    else if (address < 0x0800C000)     sector = 2;
-    else if (address < 0x08010000)     sector = 3;
-    else if (address < 0x08020000)     sector = 4;
-    else if (address < 0x08040000)     sector = 5;
-    else if (address < 0x08060000)     sector = 6;
-    else if (address < 0x08080000)     sector = 7;
-    else if (address < 0x080A0000)     sector = 8;
-    else if (address < 0x080C0000)     sector = 9;
-    else if (address < 0x080E0000)     sector = 10;
-    else                               sector = 11;
-
-    FLASH_EraseInitTypeDef erase = {
-        .TypeErase = FLASH_TYPEERASE_SECTORS,
-        .Sector = sector,
-        .NbSectors = 1,
-        .VoltageRange = FLASH_VOLTAGE_RANGE_3
-    };
-    uint32_t error = 0;
-
-    if (HAL_FLASHEx_Erase(&erase, &error) != HAL_OK)
-    {
-        EEPROM_Lock();
-        return STORAGE_WRITE_FAILED;
-    }
-
-    EEPROM_Lock();
+    uint32_t sector_base = address & ~(uint32_t)(FLASH_SECTOR_SIZE - 1);
+    sFLASH_EraseSector(sector_base);
     return STORAGE_OK;
 }
 

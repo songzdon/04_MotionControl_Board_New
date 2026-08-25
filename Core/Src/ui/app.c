@@ -4,6 +4,7 @@
 #include "ui/page_param.h"
 #include "ui/page_gpio.h"
 #include "ui/page_flow.h"
+#include "ui/ui_popup.h"
 #include "drone_door_fsm.h"
 #include <string.h>
 #include <stdio.h>
@@ -63,6 +64,13 @@ void App_DispatchInput(const InputEvent_t *evt)
     if (evt == NULL) return;
     if (evt->type != INPUT_EVT_KEY_PRESS) return;
 
+    // 先让弹窗系统处理输入
+    extern bool UI_Popup_HandleInput(uint8_t key_id);
+    if (UI_Popup_HandleInput(evt->key_id)) {
+        App_RequestRefresh(); // 弹窗已处理，刷新显示
+        return;
+    }
+
     if (evt->key_id == 0) {
         AppPageId_t next = (AppPageId_t)((s_current + 1) % APP_PAGE_COUNT);
         App_SwitchTo(next);
@@ -90,20 +98,27 @@ void App_Refresh(void)
         s_dirty = true;
     }
 
-    /* 当前页数据刷新（页面内部做变化检测，仅改写控件文本） */
+    /* 当前页数据刷新（页面内部做变化检测，返回是否有变化）
+     * 页面文本更新会标记失效区，仅在真正有变化时才调用 lv_timer_handler 重绘，
+     * 避免无变化时频繁渲染阻塞传感器轮询等实时任务 */
+    bool changed = false;
     PageBase_t *pg = current();
     if (pg && pg->active && pg->ops->refresh) {
-        pg->ops->refresh(pg);
+        changed = pg->ops->refresh(pg);
     }
 
-    /* 有刷新请求则整页重绘 */
-    if (s_dirty) {
-        s_dirty = false;
-        if (pg && pg->root) {
+    /* 整页重绘（状态变化/按键）或局部重绘（页面数据变化） */
+    if (pg && pg->root && (s_dirty || changed)) {
+        if (s_dirty) {
+            s_dirty = false;
             lv_obj_invalidate(pg->root);
-            lv_timer_handler();
         }
+        lv_timer_handler();
     }
+    
+    /* 弹窗系统任务处理 */
+    extern void UI_Popup_Task(void);
+    UI_Popup_Task();
 }
 
 /* 系统参数模型 */

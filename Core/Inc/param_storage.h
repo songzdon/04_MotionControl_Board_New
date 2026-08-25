@@ -176,13 +176,13 @@ typedef enum {
 #define PARAM_ID_M3_CURRENT_PULSE   0x0034
 #define PARAM_ID_M3_CALIB_FLAGS     0x0035
 
-/* 存储区域定义 */
-#define STORAGE_AREA_DEFAULT_START      0x08080000  // 默认参数起始地址
-#define STORAGE_AREA_USER_START         0x08081000  // 用户参数起始地址
-#define STORAGE_AREA_TEMP_START         0x08082000  // 临时参数起始地址
+/* 存储区域定义（W25Q64 SPI Flash 偏移地址，各区域独立 4KB 扇区） */
+#define STORAGE_AREA_DEFAULT_START      0x000000  // 默认参数起始地址 (扇区0)
+#define STORAGE_AREA_USER_START         0x001000  // 用户参数起始地址 (扇区1)
+#define STORAGE_AREA_TEMP_START         0x002000  // 临时参数起始地址 (扇区2)
 
-/* UI可调参数存储地址（在默认参数区域末尾） */
-#define STORAGE_UI_PARAM_BASE           (STORAGE_AREA_DEFAULT_START + 256)
+/* UI可调参数存储地址（独立扇区3，8KB空间 0x003000~0x005000） */
+#define STORAGE_UI_PARAM_BASE           0x003000
 #define STORAGE_UI_CENTER_DISTANCE      (STORAGE_UI_PARAM_BASE + 0)
 #define STORAGE_UI_DOOR_SPEED           (STORAGE_UI_PARAM_BASE + 8)
 #define STORAGE_UI_DOOR_CLOSE_SPEED     (STORAGE_UI_PARAM_BASE + 16)
@@ -218,6 +218,10 @@ typedef enum {
 #define STORAGE_UI_M3_END_PULSE         (STORAGE_UI_PARAM_BASE + 232)
 #define STORAGE_UI_M3_CURRENT_PULSE     (STORAGE_UI_PARAM_BASE + 240)
 #define STORAGE_UI_M3_CALIB_FLAGS       (STORAGE_UI_PARAM_BASE + 248)
+
+/* SPI Flash 初始化标记（独立扇区5起始，位于UI参数区之后，用于首启清理旧数据） */
+#define STORAGE_MAGIC_ADDR              0x005000
+#define STORAGE_MAGIC_VALUE             0xA5A5A5A5
 
 /* USER CODE END EC */
 

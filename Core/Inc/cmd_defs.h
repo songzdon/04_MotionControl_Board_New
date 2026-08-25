@@ -74,6 +74,11 @@ typedef enum {
     CMD_CALIB_PARAM,              /* calib_param <axis> <home|end> <speed> <accel> */
     CMD_CALIB_PARAMS,             /* calib_params <axis> */
 
+    /* ---- 参数通用读写命令（直接访问参数存储） ---- */
+    CMD_PARAM_GET,                /* param_get [id|name]：不指定则列出全部 */
+    CMD_PARAM_SET,                /* param_set <id|name> <value> */
+    CMD_PARAM_RESET,              /* param_reset：恢复系统/用户参数为默认值 */
+
     /* ---- 测试命令（旁路） ---- */
     CMD_MOTOR,                    /* motor <m> <speed> <dist> <accel> */
     CMD_MOVE,                     /* move <axis> <pulse> */

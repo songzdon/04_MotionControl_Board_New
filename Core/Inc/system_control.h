@@ -37,9 +37,15 @@ uint32_t System_GetResetReason(void);
 /**
  * @brief  上电安全恢复调度（DroneDoorFSM_Init 之后调用一次）
  * @note   - 异常复位（看门狗/软件）→ 进 FAULT，记录看门狗故障码
- *         - 正常上电 → 进 HOMING，强制三轴回零建立位置基准（开环步进断电丢位置）
+ *         - 正常上电 → 进 IDLE，标记手动回零提示（UI初始化后显示）
  */
 void System_StartupRecovery(void);
+
+/**
+ * @brief  UI初始化完成后调用：若正常上电需要手动回零，显示弹窗提示
+ * @note   必须在 lv_init / App_Init 之后调用
+ */
+void System_CheckStartupPopup(void);
 
 /* 调试打印开关宏，全局统一控制串口输出 */
 #define SYS_LOG_ENABLE        1

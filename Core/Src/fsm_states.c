@@ -291,10 +291,15 @@ void FSM_Fault_Exit(void)
 void FSM_Fault_Process(void)
 {
     FSM_Context_t* c = FSM_GetContext();
-    /* 防御：故障码已清（如急停释放路径）。三轴已建基准则回 IDLE，否则强制回零 */
+    /* 防御：故障码已清（如急停释放路径）。三轴已建基准则回 IDLE，否则提示用户需要手动回零 */
     if (c->fault_code == 0) {
         bool all_homed = Alg_CalibIsOriginValid(1) && Alg_CalibIsOriginValid(2) && Alg_CalibIsOriginValid(3);
-        FSM_ChangeState(all_homed ? SYS_STATE_IDLE : SYS_STATE_HOMING);
+        if (all_homed) {
+            FSM_ChangeState(SYS_STATE_IDLE);
+        } else {
+            LOG_FSM("FAULT: System requires manual homing. Please send home command.");
+            // 保持在FAULT状态，等待用户手动指令
+        }
     }
 }
 

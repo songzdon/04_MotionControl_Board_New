@@ -25,9 +25,9 @@ extern "C" {
 
 /* ====================== 运动控制参数宏 ====================== */
 #define HOME_STAGE_WAIT_MS      1000U  // 归中两段动作间隔1s非阻塞延时
-#define DOOR_MOVE_SPEED_MM_S    4000U
-#define HOME_MOVE_SPEED_MM_S    2000U
-#define DOOR_ACCEL_DEFAULT      500U
+#define DOOR_MOVE_SPEED_MM_S    3000U
+#define HOME_MOVE_SPEED_MM_S    3000U
+#define DOOR_ACCEL_DEFAULT      1000U
 #define HOME_ACCEL_DEFAULT      500U
 
 /* ====================== 超时时间宏(ms) ====================== */
