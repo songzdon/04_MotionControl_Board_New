@@ -37,8 +37,8 @@
 #include "system_control.h"
 #include "drone_door_fsm.h"
 #include "led_control.h"
+#include "task_sched.h"
 #include "tftlcd.h"
-#include "sram.h"
 #include "lvgl.h"
 #include "lv_port_disp.h"
 #include "ui/app.h"
@@ -82,8 +82,7 @@ static volatile bool sensor_detect_initialized = false;
 static volatile bool can_comm_initialized = false;
 static volatile bool motion_alg_initialized = false;
 static volatile bool param_storage_initialized = false;
-static volatile uint32_t last_update = 0;
-static volatile uint32_t last_ui_update = 0;
+/* UI 刷新周期由调度表(TaskSched 100ms)统一控制，不再用主循环局部时间门 */
 
 extern volatile uint16_t txHead;
 extern volatile uint16_t txTail;
@@ -146,7 +145,26 @@ int main(void)
 
   // 设置按键回调
   KEY_SetEventHandler(KEY_EventHandler);
-   
+
+  /* 周期任务注册表：时间门统一由调度表管理（集中式调度）
+   *  - 实时任务（EStop/串口/CAN/FSM/归中）不注册，主循环每周期直接调用
+   *  - 周期任务按下方周期分时执行；周期=原各函数内部门（HandleSystemFaults 由
+   *    500ms 提速到 200ms，SafetyLight 与 LED 对齐 50ms） */
+  TaskSched_Init();
+#if SYS_DEBUG_ENABLE
+  TaskSched_Register(KEY_Process, 10);            /* 按键扫描 */
+  TaskSched_Register(SafetyLight_Update, 50);     /* 独立安全灯/蜂鸣器 */
+#else
+  TaskSched_Register(SensorDetect_PollSensors, 5);   /* 非中断传感器轮询 */
+  TaskSched_Register(KEY_Process, 10);               /* 按键扫描 */
+  TaskSched_Register(Alg_MotionTask, 10);            /* 运动算法 */
+  TaskSched_Register(MC_HwTask, 10);                 /* 电机底层巡检 */
+  TaskSched_Register(LED_Update, 50);                /* LED 指示 */
+  TaskSched_Register(SafetyLight_Update, 50);        /* 独立安全灯/蜂鸣器 */
+  TaskSched_Register(App_Refresh, 100);              /* UI 刷新 */
+  TaskSched_Register(HandleSystemFaults, 200);       /* 故障周期检测 */
+#endif
+
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -156,28 +174,23 @@ int main(void)
     /* USER CODE END WHILE */
 
     uint32_t current_time = HAL_GetTick();
+
 #if SYS_DEBUG_ENABLE
-    KEY_Process();              // 按键扫描
-    SafetyLight_Update();       // 独立红黄绿安全灯与蜂鸣器
+    /* 调试模式：仅按键 + 安全灯（经调度表），不执行业务流程 */
+    TaskSched_Run();
 #else
-    KEY_Process();              // 按键扫描
-    Alg_MotionTask();           // 运动算法更新
-    SensorDetect_PollSensors(); // 轮询非中断传感器
-    MC_HwTask();                // 电机底层硬件巡检（报警检测）
-    EStop_Process();            // UI刷新前先处理急停
-    LED_Update();
-    SafetyLight_Update();
-    ProcessSystemCommands();    // 串口命令处理
-    CAN_ProcessIncomingMessages(); // CAN消息处理
-    DroneDoorFSM_Process();     // 状态机主循环
-    CenterFSM_Process();        // 归中状态机（回零/四段归中/演示）
-    HandleSystemFaults();       // 故障周期检测
-    // UI 刷新：变化触发 + KEY4 手动，整页重绘（不做局部刷新，避免花屏/撕裂）
-    if (current_time - last_update > 100) {
-        last_update = current_time;
-        App_Refresh();
-    }
+    /* ===== 实时任务：每周期必须执行，无需时间判断 ===== */
+    EStop_Process();                 /* 急停消抖状态机（最高优先级） */
+    ProcessSystemCommands();         /* 串口命令（有数据才处理） */
+    CAN_ProcessIncomingMessages();   /* CAN 消息（有消息才处理） */
+    DroneDoorFSM_Process();          /* 系统状态机（超时/完成检测依赖 tick） */
+    CenterFSM_Process();             /* 归中状态机（阶段超时/位置同步） */
+
+    /* ===== 周期任务：集中式调度表统一分时 ===== */
+    TaskSched_Run();
 #endif
+
+    /* ===== 喂狗：独立保留，安全关键，不受调度表影响 ===== */
     if (current_time - last_iwdg_feed_time > 500) {
         HAL_IWDG_Refresh(&hiwdg);
         last_iwdg_feed_time = current_time;

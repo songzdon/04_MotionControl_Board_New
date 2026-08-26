@@ -46,7 +46,6 @@
 
 /* Private variables ---------------------------------------------------------*/
 /* USER CODE BEGIN PV */
-static uint32_t last_led_time = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -87,18 +86,13 @@ void LED_SetAll(uint8_t state)
 }
 
 /**
-  * @brief  更新LED指示状态（周期调用，建议50ms间隔）
+  * @brief  更新LED指示状态（周期调用）
   * @note   根据系统状态自动更新LED0~LED3的亮灭/闪烁模式
+  *         周期由调度表(TaskSched 50ms)统一控制，已移除内部时间门
   * @retval None
   */
 void LED_Update(void)
 {
-    static uint32_t last_update = 0;
-    uint32_t now = HAL_GetTick();
-
-    if (now - last_update < 50) return;
-    last_update = now;
-
     // 获取系统状态
     SystemState_t fsm_state = DroneDoorFSM_GetCurrentState();
     bool estop = DroneDoorFSM_CheckEmergencyStop();
@@ -168,6 +162,7 @@ void LED_Update(void)
 /**
  * @brief 更新独立安全灯和蜂鸣器
  * @note 三色灯只常亮/熄灭；故障或急停时蜂鸣器按250ms间歇鸣叫；输出高电平有效
+ *       周期由调度表(TaskSched 50ms)统一控制，已移除内部时间门
  */
 void SafetyLight_Update(void)
 {
@@ -176,10 +171,6 @@ void SafetyLight_Update(void)
     uint32_t now = HAL_GetTick();
     SystemState_t state = DroneDoorFSM_GetCurrentState();
     bool fault_active = DroneDoorFSM_CheckEmergencyStop() || (state == SYS_STATE_FAULT);
-
-    if((now - last_led_time) < 60)   return;
-    
-    last_led_time = now;
 
     if(state == SYS_STATE_IDLE) {
         HAL_GPIO_WritePin(SAFETY_GREEN_GPIO_Port, SAFETY_GREEN_Pin, GPIO_PIN_RESET);

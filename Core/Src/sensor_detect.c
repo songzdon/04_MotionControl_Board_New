@@ -923,15 +923,11 @@ static void SensorDetect_PollMotorAlarm(uint8_t motor)
 
 /**
  * @brief  轮询所有传感器（全部传感器采用轮询，仅急停使用中断）
- * @note   在主循环或 10ms 定时任务中调用
+ * @note   周期由调度表(TaskSched 5ms)统一控制，已移除内部时间门
  */
 void SensorDetect_PollSensors(void)
 {
-    static uint32_t last_poll_time = 0;
     uint32_t current_tick = HAL_GetTick();
-
-    if (current_tick - last_poll_time < 5) return;
-    last_poll_time = current_tick;
 
     // ===== 门开/夹紧 =====
     SensorDetect_PollDoorOpen(1);

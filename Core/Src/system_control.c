@@ -313,14 +313,10 @@ void ProcessMotionControl(void)
 
 void HandleSystemFaults(void)
 {
-    static uint32_t last_tick = 0;
-    uint32_t now = HAL_GetTick();
-    if (now - last_tick > 500) {
-        last_tick = now;
-        AlarmStatus_t* alarm = SensorDetect_GetAlarmStatus();
-        if (alarm->motor1_alarm || alarm->motor2_alarm || alarm->motor3_alarm) {
-            EmergencyStopAllMotors();
-        }
+    /* 周期由调度表(TaskSched 200ms)统一控制，已移除内部时间门（原500ms） */
+    AlarmStatus_t* alarm = SensorDetect_GetAlarmStatus();
+    if (alarm->motor1_alarm || alarm->motor2_alarm || alarm->motor3_alarm) {
+        EmergencyStopAllMotors();
     }
 }
 

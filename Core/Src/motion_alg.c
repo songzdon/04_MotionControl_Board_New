@@ -44,7 +44,6 @@ static MotionAlg_t motionAlg = {0};
 /* 用户代码段 - 私有变量 */
 // static uint32_t motion_alg_timer = 0;
 // static uint32_t motion_alg_timer_used = 0; // 用于避免未使用警告
-static uint32_t motion_alg_last_update = 0;
 
 /* 各轴最大速度限制（由 Alg_SetAxisMaxSpeed 设置，从EEPROM系统参数加载） */
 static uint32_t axis_max_pps[3] = {5000, 5000, 5000};
@@ -209,7 +208,6 @@ void Alg_MotionInit(void)
     motionAlg.home_search_target = 0;
     motionAlg.sync_active = false;
     memset(motionAlg.sync_target, 0, sizeof(motionAlg.sync_target));
-    motion_alg_last_update = HAL_GetTick();
     printf("Motion Algorithm System Initialized\r\n");
 }
 
@@ -284,15 +282,11 @@ static void Alg_LimitProtect(void)
 void Alg_MotionTask(void)
 {
     uint32_t current_time = HAL_GetTick();
-    
-    // 控制周期10ms
-    if(current_time - motion_alg_last_update >= 10)
+
+    /* 周期由调度表(TaskSched 10ms)统一控制，已移除内部时间门 */
+    for(uint8_t i = 0; i < 3; i++)
     {
-        motion_alg_last_update = current_time;
-        
-        for(uint8_t i = 0; i < 3; i++)
-        {
-            AxisAlg_t* axis = &motionAlg.axis[i];
+        AxisAlg_t* axis = &motionAlg.axis[i];
             
             // 检查故障状态
             axis->alarm = SensorDetect_IsMotorAlarm(i + 1);
@@ -413,7 +407,6 @@ void Alg_MotionTask(void)
 
         // 处理舱门归位脚本（M2/M3 单独归位）
         Alg_ProcessDoorHome();
-    }
 }
 
 /**
@@ -1121,11 +1114,20 @@ void Alg_StopAll(bool emergency)
     // 停止并重置所有进行中的脚本：否则下一个 10ms 周期脚本会误判轴已完成
     // （轴被置 IDLE），从而重新启动电机，导致"按停止却停不下来"。
     g_door_home.stage = DOOR_HOME_STAGE_IDLE;
+    uint8_t calib_interrupted = g_calib_active;   /* 记录被 stop 中断的标定轴 */
     for (uint8_t a = 0; a < 3; a++) {
+        /* 标定搜索中 home_state 残留 HOMING：中断后基准未建立，须恢复为 FAILED，
+         * 否则 UI 会一直显示"回零中"且原点判定永远为否 */
+        if (g_calib[a].home_state == AXIS_HOME_HOMING) {
+            g_calib[a].home_state = AXIS_HOME_FAILED;
+        }
         g_calib[a].stage = CALIB_IDLE;
     }
     g_calib_active = 0;
-    
+    if (calib_interrupted != 0) {
+        printf("Calibration interrupted by stop (axis %d)\r\n", calib_interrupted);
+    }
+
     printf("All motion stopped. Emergency: %s\r\n", emergency ? "YES" : "NO");
 }
 

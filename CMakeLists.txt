@@ -62,11 +62,11 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/system_control.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/led_control.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/log_system.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/task_sched.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/cmd_parser.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/cmd_executor.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/cmd_table.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/tftlcd.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/sram.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/lv_port_disp.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/app.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/input.c

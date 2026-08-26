@@ -15,6 +15,7 @@
 /* Includes ------------------------------------------------------------------*/
 #include "fsm_core.h"
 #include "fsm_states.h"
+#include "drone_door_fsm.h"   /* AXIS_*_MOTOR / FAULT_CODE_* 单一来源 */
 #include "motion_alg.h"
 #include "center_fsm.h"
 #include "sensor_detect.h"
@@ -23,11 +24,6 @@
 #include <stdio.h>
 
 /* USER CODE BEGIN 0 */
-
-/* 硬件轴号（与 CAN 协议/上位机一致） */
-#define AXIS_HOME_MOTOR       1U    /* M1：归中丝杠电机 */
-#define AXIS_DOOR_LEFT_MOTOR  2U    /* M2：左舱门电机 */
-#define AXIS_DOOR_RIGHT_MOTOR 3U    /* M3：右舱门电机 */
 
 /* 运动超时 (ms) */
 #define FSM_MOVE_TIMEOUT_MS   60000U
@@ -40,10 +36,10 @@
 /* 判断硬件轴是否运动完成 */
 #define AXIS_DONE(hw)         (Alg_GetState(HW_TO_ALG(hw)) == ALG_STATE_IDLE)
 
-/* 归中失败故障码（与 drone_door_fsm.h 中 FAULT_CODE_* 保持一致） */
-#define CENTER_FAULT_TIMEOUT        0x0011U
-#define CENTER_FAULT_SENSOR_ERROR   0x0012U
-#define CENTER_FAULT_MOTOR_ALARM    0x0015U
+/* 归中失败故障码：统一引用 drone_door_fsm.h 的 FAULT_CODE_*（单一来源） */
+#define CENTER_FAULT_TIMEOUT        FAULT_CODE_TIMEOUT
+#define CENTER_FAULT_SENSOR_ERROR   FAULT_CODE_SENSOR_ERROR
+#define CENTER_FAULT_MOTOR_ALARM    FAULT_CODE_MOTOR_ALARM
 
 /* USER CODE END 0 */
 

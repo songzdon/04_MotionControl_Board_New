@@ -68,6 +68,11 @@ typedef struct {
 //#define MOTOR_PULSE_PER_ROT        2000U  // 根据DM3522拨码修改PPR
 #define MOTOR_MAX_PPS              50000UL
 
+/* TIM 计数基准频率（Hz）：PSC=167 时 TIM 计数时钟 1MHz，ARR=1MHz/pps-1 */
+#define MOTOR_TIM_CNT_FREQ_HZ      1000000UL
+/* TIM 16位自动重装载上限（ARR 最大值） */
+#define MOTOR_TIM_ARR_MAX          65535U
+
 /* TIM硬件固定参数（复用tim.c配置） */
 #define MOTOR_TIM_PRESCALER        167U
 #define MOTOR_TIM_PERIOD           999U
@@ -82,9 +87,6 @@ typedef struct {
                                                    ((dir) != true) ? GPIO_PIN_RESET : GPIO_PIN_SET)
 
 /* 电机PWM控制宏（底层硬件接口） */
-#define MOTOR_GET_ALM(motor)       SensorDetect_IsMotorAlarm(motor)  // 使用sensor_detect库
-#define MOTOR_GET_HOME()          SensorDetect_IsHomeFound()       // 使用sensor_detect库
-
 #define MOTOR_PWM_START(motor)     PWM_Start(motor)
 #define MOTOR_PWM_STOP(motor)      PWM_Stop(motor)
 

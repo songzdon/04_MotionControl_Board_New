@@ -54,9 +54,6 @@ static KeyEventHandler_t key_event_handler = NULL;
 static uint8_t total_pressed_keys = 0;
 static uint8_t total_key_events = 0;
 
-/* 上次扫描时间 */
-static uint32_t last_scan_time = 0;
-
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -93,13 +90,13 @@ void KEY_Init(void)
     /* 初始化统计信息 */
     total_pressed_keys = 0;
     total_key_events = 0;
-    last_scan_time = HAL_GetTick();
     
     printf("Key module initialized with %d keys\n", key_config.key_count);
 }
 
 /**
  * @brief  处理按键扫描（非阻塞）
+ * @note   周期由调度表(TaskSched 10ms)统一控制，已移除内部 scan_interval 时间门
  * @retval None
  */
 void KEY_Process(void)
@@ -107,14 +104,6 @@ void KEY_Process(void)
     uint8_t i;
     uint32_t current_time = HAL_GetTick();
     bool physical_state;
-    
-    /* 检查是否达到扫描间隔 */
-    if((current_time - last_scan_time) < key_config.scan_interval)
-    {
-        return;
-    }
-    
-    last_scan_time = current_time;
     
     /* 扫描所有按键 */
     total_pressed_keys = 0;

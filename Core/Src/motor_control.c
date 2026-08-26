@@ -38,6 +38,17 @@
 /* 电机硬件状态数组 */
 static MotorHwHandle_t motorHwStatus[3] = {0};
 
+/* 硬件层日志开关：默认 printf 直出；移植到无串口/需裁剪日志的平台可置 0
+ * 整体关闭，避免逐行删除 printf */
+#ifndef MC_HW_LOG_ENABLE
+#define MC_HW_LOG_ENABLE 1
+#endif
+#if MC_HW_LOG_ENABLE
+#define MC_LOG(...)  printf(__VA_ARGS__)
+#else
+#define MC_LOG(...)  ((void)0)
+#endif
+
 /* USER CODE END PD */
 
 /* Private variables ---------------------------------------------------------*/
@@ -46,7 +57,6 @@ static MotorHwHandle_t motorHwStatus[3] = {0};
 /* 用户代码段 - 私有变量 */
 // static uint32_t motor_control_timer = 0;
 // static uint32_t motor_control_timer_used = 0;
-static uint32_t motor_control_last_update = 0;
 
 /* USER CODE END PV */
 
@@ -78,40 +88,35 @@ void MC_Init(void)
     PWM_Stop(1);
     PWM_Stop(2);
     PWM_Stop(3);
-    motor_control_last_update = HAL_GetTick();
-    printf("Motor Control Hardware Layer Initialized\r\n");
+    MC_LOG("Motor Control Hardware Layer Initialized\r\n");
 }
 
 /**
  * @brief  底层硬件轮询任务
+ * @note   周期由调度表(TaskSched 10ms)统一控制，已移除内部时间门
  */
 void MC_HwTask(void)
 {
     uint32_t current_time = HAL_GetTick();
     
-    // 控制周期10ms
-    if(current_time - motor_control_last_update >= 10)
+    for(uint8_t i = 0; i < 3; i++)
     {
-        motor_control_last_update = current_time;
+        // 更新每个电机的状态
+        MotorHwHandle_t* motor = &motorHwStatus[i];
         
-        for(uint8_t i = 0; i < 3; i++)
+        // 检查故障状态
+        motor->alarm = SensorDetect_IsMotorAlarm(i + 1);
+        
+        if(motor->alarm && motor->state == MOTOR_HW_RUN)
         {
-            // 更新每个电机的状态
-            MotorHwHandle_t* motor = &motorHwStatus[i];
-            
-            // 检查故障状态
-            motor->alarm = SensorDetect_IsMotorAlarm(i + 1);
-            
-            if(motor->alarm && motor->state == MOTOR_HW_RUN)
-            {
-                // 报警触发
-                MC_StopPulse(i + 1);
-                printf("Motor %d ALARM! Stopping pulse output.\r\n", i + 1);
-            }
-            
-            // 更新上次处理时间
-            motor->last_update_time = current_time;
+            // 报警触发：硬件层最后防线，立即停 PWM（算法层 Alg_MotionTask 已先行
+            // 处理多数场景，此处作为算法层失效时的兜底保护）
+            MC_StopPulse(i + 1);
+            MC_LOG("Motor %d ALARM! Stopping pulse output.\r\n", i + 1);
         }
+        
+        // 更新上次处理时间
+        motor->last_update_time = current_time;
     }
 }
 
@@ -131,7 +136,7 @@ void MC_SetDir(uint8_t motor, bool direction)
     if(motor == 2) MOTOR_SET_DIR(MOTOR2, direction);
     if(motor == 3) MOTOR_SET_DIR(MOTOR3, direction);
     
-    printf("Motor %d direction set to %s\r\n", motor, direction ? "FORWARD" : "BACKWARD");
+    MC_LOG("Motor %d direction set to %s\r\n", motor, direction ? "FORWARD" : "BACKWARD");
 }
 
 /**
@@ -177,7 +182,7 @@ void MC_StartPulse(uint8_t motor, bool direction, uint32_t pps)
     // 检查电机是否处于故障状态
     if(motor_hw->alarm)
     {
-        printf("Motor %d in alarm state! Clear alarm first.\r\n", motor);
+        MC_LOG("Motor %d in alarm state! Clear alarm first.\r\n", motor);
         return;
     }
 
@@ -223,7 +228,7 @@ void MC_StopPulse(uint8_t motor)
     motor_hw->current_pps = 0;
     motor_hw->state = MOTOR_HW_STOP;
     
-    if (was_running) printf("Motor %d pulse output stopped\r\n", motor);
+    if (was_running) MC_LOG("Motor %d pulse output stopped\r\n", motor);
 }
 
 /**
@@ -256,7 +261,7 @@ void MC_ClearHwPos(uint8_t motor)
 {
     if(motor < 1 || motor > 3) return;
     motorHwStatus[motor - 1].pulse_count = 0;
-    printf("Motor %d position cleared\r\n", motor);
+    MC_LOG("Motor %d position cleared\r\n", motor);
 }
 
 /**
@@ -282,10 +287,10 @@ void MC_PulseIRQ_UpdatePos(uint8_t motor, bool direction)
 static void MC_UpdatePPS(uint8_t motor, uint32_t pps)
 {
     // 基于固定预分频PSC=167，计数基准1MHz计算ARR值
-    uint32_t arr_value = (1000000UL / pps) - 1;
+    uint32_t arr_value = (MOTOR_TIM_CNT_FREQ_HZ / pps) - 1;
     
     // 限制ARR范围 (16位定时器最大65535)
-    if(arr_value > 65535) arr_value = 65535;
+    if(arr_value > MOTOR_TIM_ARR_MAX) arr_value = MOTOR_TIM_ARR_MAX;
     if(arr_value < 1) arr_value = 1;
     
     // 计算比较值，确保最小脉冲宽度
