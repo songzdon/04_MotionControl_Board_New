@@ -36,7 +36,9 @@
 #define CENTER_FREQ_MID_DEFAULT        800U       /* 中速推动 PPS */
 #define CENTER_FREQ_LOW_DEFAULT        100U       /* 极低速蠕行 PPS */
 #define CENTER_MAX_ACCEL_DEFAULT       1000U      /* 加减速斜率 PPS/s */
-#define CENTER_TIMEOUT_DEFAULT         5000U      /* 阶段超时 ms */
+#define CENTER_TIMEOUT_DEFAULT         5000U      /* LOW 阶段超时 ms（单侧FSR等另一侧） */
+#define CENTER_HIGH_TIMEOUT_DEFAULT    60000U     /* HIGH 阶段超时 ms */
+#define CENTER_MID_TIMEOUT_DEFAULT     60000U     /* MID 阶段超时 ms */
 #define CENTER_MAX_SAFE_PULSES_DEFAULT 520000UL   /* 空载上限：1300mm×400脉冲/mm，待标定 */
 
 /* 演示虚拟位置默认（mm，从原点起算，左右可不对称；可 set_param 调整） */
@@ -46,12 +48,10 @@
 #define DEMO_FSR_R_DEFAULT             36U
 
 /* 回零专用参数 */
-#define CENTER_HOME_SPEED_PPS          100U       /* 回零蠕行速度 PPS */
+#define CENTER_HOME_SPEED_PPS          1000U       /* 回零蠕行速度 PPS */
+#define CENTER_OPENING_SPEED_PPS        3000U       /* 前置张开回限位速度 PPS（快于 find_home 蠕行，覆盖远距离回张） */
 #define CENTER_HOME_BACKOFF_MM         5U         /* 已在原点时先退开距离 mm */
-#define CENTER_HOME_TIMEOUT_MS         60000U     /* 回零超时 ms */
-
-/* 归中整体运行超时（保险，避免无传感器反馈时无限推进） */
-#define CENTER_RUN_TIMEOUT_MS          120000U
+#define CENTER_HOME_TIMEOUT_MS         120000U    /* 回零/张开超时 ms（3000PPS×120s≈900mm，覆盖绝大多数起始位置） */
 
 /* USER CODE END PD */
 
@@ -64,7 +64,9 @@ typedef struct {
     uint16_t freq_mid;                  /* 中速推动 PPS */
     uint16_t freq_low;                  /* 极低速蠕行 PPS */
     uint16_t max_accel;                 /* 加减速斜率 PPS/s */
-    uint16_t timeout_ms;                /* 阶段超时 ms */
+    uint16_t timeout_ms;                /* LOW 阶段超时 ms（单侧FSR等另一侧） */
+    uint16_t high_timeout_ms;           /* HIGH 阶段超时 ms */
+    uint16_t mid_timeout_ms;            /* MID 阶段超时 ms */
     uint32_t max_safe_pulses;           /* 空载保护上限（硬件标定） */
 
     /* ---- 演示虚拟位置（mm，从原点起算） ---- */
@@ -98,6 +100,7 @@ typedef struct {
     int64_t  start_pulse;               /* 本次任务起始硬件脉冲 */
     uint32_t run_start_tick;            /* 归中开始时刻 */
     uint32_t opening_start_tick;        /* 前置张开开始时刻 */
+    uint32_t stage_start_tick;          /* 当前推动阶段(HIGH/MID/LOW)开始时刻（阶段超时基准） */
     uint32_t low_fsr_wait_start;        /* LOW 阶段单侧FSR等待开始时刻（0=未在等待） */
 
     /* ---- 回零状态 ---- */
@@ -157,6 +160,8 @@ static void Ctx_LoadParams(void)
     s_ctx.freq_low         = Ctx_LoadU16(PARAM_ID_CENTER_FREQ_LOW,  CENTER_FREQ_LOW_DEFAULT);
     s_ctx.max_accel        = Ctx_LoadU16(PARAM_ID_CENTER_MAX_ACCEL, CENTER_MAX_ACCEL_DEFAULT);
     s_ctx.timeout_ms       = Ctx_LoadU16(PARAM_ID_CENTER_TIMEOUT,   CENTER_TIMEOUT_DEFAULT);
+    s_ctx.high_timeout_ms  = Ctx_LoadU16(PARAM_ID_CENTER_HIGH_TIMEOUT, CENTER_HIGH_TIMEOUT_DEFAULT);
+    s_ctx.mid_timeout_ms   = Ctx_LoadU16(PARAM_ID_CENTER_MID_TIMEOUT,  CENTER_MID_TIMEOUT_DEFAULT);
     s_ctx.max_safe_pulses  = Ctx_LoadU32(PARAM_ID_CENTER_MAX_SAFE_PULSES, CENTER_MAX_SAFE_PULSES_DEFAULT);
 
     s_ctx.demo_photo_l_mm  = Ctx_LoadU16(PARAM_ID_DEMO_PHOTO_L, DEMO_PHOTO_L_DEFAULT);
@@ -167,9 +172,10 @@ static void Ctx_LoadParams(void)
     s_ctx.direction        = (Ctx_LoadU16(PARAM_ID_CENTER_DIR, 1) != 0) ? 1 : 0;
     Ctx_LoadHomeValid();
 
-    printf("CenterFSM: HIGH=%u MID=%u LOW=%u ACCEL=%u TIMEOUT=%u SAFE=%lu | "
+    printf("CenterFSM: HIGH=%u MID=%u LOW=%u ACCEL=%u | TIMEOUT H/M/L=%u/%u/%u SAFE=%lu | "
            "DEMO PL/R=%u/%u FSR L/R=%u/%u mm | DIR=%u HOME_VALID=%d\r\n",
-           s_ctx.freq_high, s_ctx.freq_mid, s_ctx.freq_low, s_ctx.max_accel, s_ctx.timeout_ms,
+           s_ctx.freq_high, s_ctx.freq_mid, s_ctx.freq_low, s_ctx.max_accel,
+           s_ctx.high_timeout_ms, s_ctx.mid_timeout_ms, s_ctx.timeout_ms,
            (unsigned long)s_ctx.max_safe_pulses,
            s_ctx.demo_photo_l_mm, s_ctx.demo_photo_r_mm, s_ctx.demo_fsr_l_mm, s_ctx.demo_fsr_r_mm,
            s_ctx.direction, s_ctx.home_valid ? 1 : 0);
@@ -203,6 +209,11 @@ void CenterFSM_SetDirection(uint8_t dir)
     s_ctx.direction = (dir != 0) ? 1 : 0;
     printf("Center: direction set to %u (%s to left limit)\r\n",
            s_ctx.direction, s_ctx.direction ? "DIR HIGH" : "DIR LOW");
+}
+
+void CenterFSM_ReloadParams(void)
+{
+    Ctx_LoadParams();
 }
 
 bool CenterFSM_IsHomeValid(void)
@@ -339,6 +350,7 @@ static void Stage_Set(CenterStage_t stage)
 {
     if (s_ctx.stage == stage) return;
     s_ctx.stage = stage;
+    s_ctx.stage_start_tick = HAL_GetTick();   /* 阶段超时基准：进入本阶段时刻 */
 
     switch (stage) {
         case CENTER_STAGE_HIGH: Ramp_SetTarget(s_ctx.freq_high); break;
@@ -367,6 +379,11 @@ static void BeginPush(void)
 {
     bool home_dir = (s_ctx.direction != 0);
     bool push_dir = !home_dir;              /* 推出方向 = 回零方向的反方向（向中心合拢） */
+
+    /* 归中每次从张开位(0)起算：统一清零硬件位置，保证 UI 显示的 M1 位置从 0 递增。
+     * 覆盖"已在张开位直接 BeginPush"路径（此前未清零会显示遗留累计大数）。 */
+    MC_ClearHwPos(CENTER_MOTOR_HW);
+    s_ctx.start_pulse = 0;
 
     /* 起步从低频开始，由斜坡加速到目标（杜绝频率跳变） */
     s_ctx.current_pps = s_ctx.freq_low;
@@ -410,6 +427,7 @@ static void Proc_Running(void)
             return;
         }
         if (SensorDetect_IsMotorAlarm(CENTER_MOTOR_HW)) { Fail(CENTER_ERR_ALARM); return; }
+        /* 方向错误时避免盲目冲到右限位超时：立即报 RIGHT_LIMIT 便于诊断 */
         if (SensorDetect_IsHomeRightLimit())            { Fail(CENTER_ERR_RIGHT_LIMIT); return; }
         /* 到达左限位 → 张开完成，进入四段推动 */
         if (SensorDetect_IsHomeFound()) {
@@ -453,10 +471,11 @@ static void Proc_Running(void)
         if (!fl && !fr) { Fail(CENTER_ERR_EMPTY_LOAD); return; }
     }
 
-    /* 5. 整体运行超时保险 */
-    if (HAL_GetTick() - s_ctx.run_start_tick > CENTER_RUN_TIMEOUT_MS) { Fail(CENTER_ERR_TIMEOUT); return; }
-
-    /* 6. 阶段超时：LOW 阶段单侧FSR等待另一侧超时（偏载报警） */
+    /* 5. 阶段超时（每阶段独立）：HIGH/MID 停留超时 + LOW 单侧FSR等待超时（偏载报警） */
+    if (s_ctx.stage == CENTER_STAGE_HIGH &&
+        HAL_GetTick() - s_ctx.stage_start_tick > s_ctx.high_timeout_ms) { Fail(CENTER_ERR_TIMEOUT); return; }
+    if (s_ctx.stage == CENTER_STAGE_MID &&
+        HAL_GetTick() - s_ctx.stage_start_tick > s_ctx.mid_timeout_ms) { Fail(CENTER_ERR_TIMEOUT); return; }
     if (s_ctx.stage == CENTER_STAGE_LOW && (fl || fr)) {
         if (s_ctx.low_fsr_wait_start == 0) s_ctx.low_fsr_wait_start = HAL_GetTick();
         if (HAL_GetTick() - s_ctx.low_fsr_wait_start > s_ctx.timeout_ms) { Fail(CENTER_ERR_TIMEOUT); return; }
@@ -576,8 +595,16 @@ static void Proc_Homing(void)
 /* ===================== 对外接口 ===================== */
 void CenterFSM_Process(void)
 {
-    if (s_ctx.state == CENTER_STATE_RUNNING) Proc_Running();
-    else if (s_ctx.state == CENTER_STATE_HOMING) Proc_Homing();
+    if (s_ctx.state == CENTER_STATE_RUNNING) {
+        Proc_Running();
+        /* 同步 M1 位置/速度到算法层 axis0，供 UI 主页与 status 实时显示 */
+        Alg_SetAxisPosition(0, MC_GetHwPos(CENTER_MOTOR_HW));
+        Alg_SetAxisSpeed(0, s_ctx.current_pps);
+    } else if (s_ctx.state == CENTER_STATE_HOMING) {
+        Proc_Homing();
+        Alg_SetAxisPosition(0, MC_GetHwPos(CENTER_MOTOR_HW));
+        Alg_SetAxisSpeed(0, s_ctx.current_pps);
+    }
 }
 
 void CenterFSM_FindHome(void)
@@ -666,15 +693,15 @@ bool CenterFSM_Start(bool demo)
     }
 #endif
 
-    /* 前置张开：若不在左限位（张开位），先低速回到张开位再推动，
+    /* 前置张开：若不在左限位（张开位），先回到张开位再推动（用 OPENING 速度，覆盖远距离），
      * 保证多次降落流程自洽（旧实现每次先回零再推出） */
     if (!SensorDetect_IsHomeFound()) {
         s_ctx.stage = CENTER_STAGE_OPENING;
-        s_ctx.current_pps = CENTER_HOME_SPEED_PPS;
-        s_ctx.target_pps  = CENTER_HOME_SPEED_PPS;
+        s_ctx.current_pps = CENTER_OPENING_SPEED_PPS;
+        s_ctx.target_pps  = CENTER_OPENING_SPEED_PPS;
         s_ctx.opening_start_tick = HAL_GetTick();
         bool home_dir = (s_ctx.direction != 0);
-        MC_StartPulse(CENTER_MOTOR_HW, home_dir, CENTER_HOME_SPEED_PPS);
+        MC_StartPulse(CENTER_MOTOR_HW, home_dir, CENTER_OPENING_SPEED_PPS);
         printf("Center: opening to home first, dir=%s\r\n", home_dir ? "FWD" : "BWD");
         return true;
     }

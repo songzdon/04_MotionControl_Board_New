@@ -43,6 +43,8 @@ typedef uint16_t CmdStateMask_t;
 
 /* 常用组合 */
 #define CMD_STATE_IDLE_DEBUG      (CMD_STATE_IDLE | CMD_STATE_DEBUG)
+/* 标定/手动回零命令：允许在 FAULT 态执行，作为清障后手动回零恢复手段 */
+#define CMD_STATE_IDLE_DEBUG_FAULT (CMD_STATE_IDLE_DEBUG | CMD_STATE_FAULT)
 
 /* ====================== 统一命令码 ====================== */
 typedef enum {

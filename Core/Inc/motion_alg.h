@@ -161,6 +161,14 @@ void Alg_MoveRel(uint8_t axis, int64_t relative_position, uint16_t speed, uint16
 void Alg_HomeSearch(uint16_t search_speed, uint16_t fine_speed, uint16_t acceleration, uint16_t deceleration, bool direction);
 
 /**
+ * @brief  设置 M1 归中电机回零方向（与 Center_Dir 统一）
+ * @param  dir 走向左限位(张开/回零方向)所需的 DIR 电平：true=DIR HIGH, false=DIR LOW
+ * @note   M2/M3 门轴回零方向不受此影响（保持默认）
+ * @retval None
+ */
+void Alg_SetM1HomeDirection(bool dir);
+
+/**
  * @brief  启动指定轴(硬件轴号1-3)的原点搜索标定
  */
 void Alg_CalibHome(uint8_t hw_axis);
@@ -258,6 +266,12 @@ int64_t Alg_GetCurrentPulse(uint8_t axis);
 
 /* 获取轴当前实时速度（单位：PPS） */
 uint32_t Alg_GetCurrentSpeed(uint8_t axis);
+
+/* 设置轴当前脉冲位置（供 center_fsm 等外部驱动方同步显示用） */
+void Alg_SetAxisPosition(uint8_t axis, int64_t pulse);
+
+/* 设置轴当前实时速度（供 center_fsm 等外部驱动方同步显示用） */
+void Alg_SetAxisSpeed(uint8_t axis, uint32_t pps);
 
 /* 获取轴当前运动状态（枚举值） */
 AlgState_t Alg_GetState(uint8_t axis);

@@ -121,6 +121,10 @@ static CalibCtx_t g_calib[3] = {
 /* 当前标定活动轴（硬件轴号 1-3，0=无标定进行） */
 static uint8_t g_calib_active = 0;
 
+/* M1 归中电机回零方向（走向左限位的 DIR 电平），由 Alg_SetM1HomeDirection 注入
+ * （统一来自 Center_Dir 参数），默认 false 保持与硬件一致（DIR LOW 走向左限位） */
+static bool s_m1_home_dir = false;
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -145,6 +149,8 @@ static void Calib_SaveParams(uint8_t hw);
 /* 标定传感器抽象：原点/末端传感器查询 */
 static bool Calib_OriginActive(uint8_t hw);
 static bool Calib_EndActive(uint8_t hw);
+/* M1 回零方向：统一由 Center_Dir（Alg_SetM1HomeDirection）决定；M2/M3 保持默认 */
+static bool Calib_HomeSearchDir(uint8_t hw);
 /* 标定参数 ID 映射（field: 0=home_speed,1=home_accel,2=end_speed,3=end_accel,4=origin,5=end,6=current,7=flags） */
 static uint16_t Calib_ParamId(uint8_t hw, uint8_t field);
 
@@ -550,8 +556,8 @@ static bool Calib_OriginActive(uint8_t hw)
 {
     switch (hw) {
         case 1: return SensorDetect_IsHomeFound();       /* M1: 原点(左)限位 */
-        case 2: return SensorDetect_IsDoorClamped(1);    /* M2: 门夹紧=原点(关闭位) */
-        case 3: return SensorDetect_IsDoorClamped(2);    /* M3: 门夹紧=原点(关闭位) */
+        case 2: return SensorDetect_IsDoorOpen(1);       /* M2: 门开到位=原点(打开位) */
+        case 3: return SensorDetect_IsDoorOpen(2);       /* M3: 门开到位=原点(打开位) */
         default: return false;
     }
 }
@@ -559,10 +565,17 @@ static bool Calib_EndActive(uint8_t hw)
 {
     switch (hw) {
         case 1: return SensorDetect_IsHomeRightLimit();  /* M1: 右限位 */
-        case 2: return SensorDetect_IsDoorOpen(1);       /* M2: 门到位=末端(开启位) */
-        case 3: return SensorDetect_IsDoorOpen(2);       /* M3: 门到位=末端(开启位) */
+        case 2: return SensorDetect_IsDoorClamped(1);    /* M2: 门夹紧=末端(关闭位) */
+        case 3: return SensorDetect_IsDoorClamped(2);    /* M3: 门夹紧=末端(关闭位) */
         default: return false;
     }
+}
+
+/* M1 回零方向：统一由 Center_Dir 决定（Alg_SetM1HomeDirection 注入）；
+ * M2/M3 门轴保持原默认方向（false） */
+static bool Calib_HomeSearchDir(uint8_t hw)
+{
+    return (hw == 1) ? s_m1_home_dir : false;
 }
 
 /* ===================== 标定内部函数 ===================== */
@@ -787,6 +800,12 @@ static void Alg_ProcessCalib(void)
     }
 }
 
+void Alg_SetM1HomeDirection(bool dir)
+{
+    s_m1_home_dir = dir;
+    printf("M1 home direction set to %s\r\n", dir ? "FWD" : "BWD");
+}
+
 void Alg_CalibHome(uint8_t hw)
 {
     uint8_t alg = hw - 1;
@@ -813,7 +832,7 @@ void Alg_CalibHome(uint8_t hw)
         return;
     }
     cc->home_state = AXIS_HOME_HOMING;   /* 回零状态：回零中 */
-    Calib_StartSearch(hw, false, cc->home_speed, cc->home_accel);
+    Calib_StartSearch(hw, Calib_HomeSearchDir(hw), cc->home_speed, cc->home_accel);
     axis->state = ALG_STATE_CALIB_HOME;
     printf("Axis %d origin search started: speed=%lu accel=%lu\r\n",
            hw, (unsigned long)cc->home_speed, (unsigned long)cc->home_accel);
@@ -852,7 +871,7 @@ void Alg_CalibCalibrateEnd(uint8_t hw)
         axis->state = ALG_STATE_IDLE;
         return;
     }
-    Calib_StartSearch(hw, false, cc->home_speed, cc->home_accel);
+    Calib_StartSearch(hw, Calib_HomeSearchDir(hw), cc->home_speed, cc->home_accel);
     axis->state = ALG_STATE_CALIB_TO_ORIGIN;
     printf("Axis %d end calibration: returning to origin\r\n", hw);
 }
@@ -879,7 +898,7 @@ void Alg_CalibMoveToEnd(uint8_t hw)
         axis->state = ALG_STATE_IDLE;
         return;
     }
-    Calib_StartSearch(hw, false, cc->home_speed, cc->home_accel);
+    Calib_StartSearch(hw, Calib_HomeSearchDir(hw), cc->home_speed, cc->home_accel);
     axis->state = ALG_STATE_CALIB_TO_ORIGIN;
     printf("Axis %d move-to-end: returning to origin\r\n", hw);
 }
@@ -1235,6 +1254,30 @@ uint32_t Alg_GetCurrentSpeed(uint8_t axis)
 {
     if (axis >= 3) return 0;
     return motionAlg.axis[axis].current_pps;
+}
+
+/**
+ * @brief  设置轴当前脉冲位置（由外部驱动方如 center_fsm 每周期同步，供 UI/status 显示）
+ * @param  axis: 轴编号 (0-2)
+ * @param  pulse: 当前脉冲位置
+ * @retval None
+ */
+void Alg_SetAxisPosition(uint8_t axis, int64_t pulse)
+{
+    if (axis >= 3) return;
+    motionAlg.axis[axis].current_pulse = pulse;
+}
+
+/**
+ * @brief  设置轴当前实时速度（由外部驱动方如 center_fsm 每周期同步，供 UI/status 显示）
+ * @param  axis: 轴编号 (0-2)
+ * @param  pps: 当前速度 PPS
+ * @retval None
+ */
+void Alg_SetAxisSpeed(uint8_t axis, uint32_t pps)
+{
+    if (axis >= 3) return;
+    motionAlg.axis[axis].current_pps = pps;
 }
 
 /**

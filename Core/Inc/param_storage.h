@@ -181,7 +181,9 @@ typedef enum {
 #define PARAM_ID_CENTER_FREQ_MID        0x0037   // 中速推动 PPS
 #define PARAM_ID_CENTER_FREQ_LOW        0x0038   // 极低速蠕行 PPS
 #define PARAM_ID_CENTER_MAX_ACCEL       0x0039   // 加减速斜率 PPS/s
-#define PARAM_ID_CENTER_TIMEOUT         0x003A   // 阶段超时 ms
+#define PARAM_ID_CENTER_TIMEOUT         0x003A   // LOW 阶段超时 ms（单侧FSR等另一侧）
+#define PARAM_ID_CENTER_HIGH_TIMEOUT    0x0041   // HIGH 阶段超时 ms
+#define PARAM_ID_CENTER_MID_TIMEOUT     0x0042   // MID 阶段超时 ms
 #define PARAM_ID_CENTER_MAX_SAFE_PULSES 0x003B   // 空载保护上限（脉冲，硬件标定）
 /* 演示虚拟位置（mm，从原点起算，左右可独立设置） */
 #define PARAM_ID_DEMO_PHOTO_L           0x003C
@@ -190,6 +192,9 @@ typedef enum {
 #define PARAM_ID_DEMO_FSR_R             0x003F
 /* 归中原点有效标志（Home_Valid，持久化） */
 #define PARAM_ID_CENTER_HOME_VALID      0x0040
+
+/* 当前最大参数 ID（命令层遍历/校验上限；新增参数时需同步更新此宏） */
+#define PARAM_ID_LAST                   0x0042
 
 /* 存储区域定义（W25Q64 SPI Flash 偏移地址，各区域独立 4KB 扇区） */
 #define STORAGE_AREA_DEFAULT_START      0x000000  // 默认参数起始地址 (扇区0)
@@ -240,6 +245,8 @@ typedef enum {
 #define STORAGE_UI_CENTER_FREQ_LOW         (STORAGE_UI_PARAM_BASE + 272)
 #define STORAGE_UI_CENTER_MAX_ACCEL        (STORAGE_UI_PARAM_BASE + 280)
 #define STORAGE_UI_CENTER_TIMEOUT          (STORAGE_UI_PARAM_BASE + 288)
+#define STORAGE_UI_CENTER_HIGH_TIMEOUT     (STORAGE_UI_PARAM_BASE + 344)
+#define STORAGE_UI_CENTER_MID_TIMEOUT      (STORAGE_UI_PARAM_BASE + 352)
 #define STORAGE_UI_CENTER_MAX_SAFE_PULSES  (STORAGE_UI_PARAM_BASE + 296)
 #define STORAGE_UI_DEMO_PHOTO_L            (STORAGE_UI_PARAM_BASE + 304)
 #define STORAGE_UI_DEMO_PHOTO_R            (STORAGE_UI_PARAM_BASE + 312)

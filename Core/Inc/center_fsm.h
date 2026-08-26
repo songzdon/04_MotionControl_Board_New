@@ -152,6 +152,13 @@ bool CenterFSM_IsHomeValid(void);
 void CenterFSM_SetDirection(uint8_t dir);
 
 /**
+ * @brief  重新加载归中参数（param_set/param_reset 修改 Flash 后调用，使其立即生效）
+ * @note   从参数存储重新读取 Center_Freq、Timeout、Max_Safe_Pulses、Demo、Dir、Home_Valid 等参数
+ * @retval None
+ */
+void CenterFSM_ReloadParams(void);
+
+/**
  * @brief  获取归中状态
  * @retval CenterState_t
  */

@@ -181,6 +181,10 @@ static Parameter_t parameter_table[] = {
         sizeof(uint16_t), STORAGE_UI_CENTER_MAX_ACCEL, 0, "Center_Max_Accel", false},
         {PARAM_ID_CENTER_TIMEOUT, PARAM_TYPE_UINT16, PARAM_ACCESS_READ_WRITE,
         sizeof(uint16_t), STORAGE_UI_CENTER_TIMEOUT, 0, "Center_Timeout", false},
+        {PARAM_ID_CENTER_HIGH_TIMEOUT, PARAM_TYPE_UINT16, PARAM_ACCESS_READ_WRITE,
+        sizeof(uint16_t), STORAGE_UI_CENTER_HIGH_TIMEOUT, 0, "Center_High_Timeout", false},
+        {PARAM_ID_CENTER_MID_TIMEOUT, PARAM_TYPE_UINT16, PARAM_ACCESS_READ_WRITE,
+        sizeof(uint16_t), STORAGE_UI_CENTER_MID_TIMEOUT, 0, "Center_Mid_Timeout", false},
         {PARAM_ID_CENTER_MAX_SAFE_PULSES, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
         sizeof(uint32_t), STORAGE_UI_CENTER_MAX_SAFE_PULSES, 0, "Center_Max_Safe_Pulses", false},
         {PARAM_ID_DEMO_PHOTO_L, PARAM_TYPE_UINT16, PARAM_ACCESS_READ_WRITE,
@@ -460,7 +464,9 @@ StorageResult_t ParamStorage_ResetToDefaults(void)
         {PARAM_ID_CENTER_FREQ_MID,    800},   /* 中速推动 PPS */
         {PARAM_ID_CENTER_FREQ_LOW,    100},   /* 极低速蠕行 PPS */
         {PARAM_ID_CENTER_MAX_ACCEL,   1000},  /* 加减速斜率 PPS/s */
-        {PARAM_ID_CENTER_TIMEOUT,     5000},  /* 阶段超时 ms */
+        {PARAM_ID_CENTER_TIMEOUT,     5000},  /* LOW 阶段超时 ms */
+        {PARAM_ID_CENTER_HIGH_TIMEOUT, 60000}, /* HIGH 阶段超时 ms */
+        {PARAM_ID_CENTER_MID_TIMEOUT,  60000}, /* MID 阶段超时 ms */
         {PARAM_ID_DEMO_PHOTO_L,       30},    /* 演示左光电 mm */
         {PARAM_ID_DEMO_PHOTO_R,       34},    /* 演示右光电 mm */
         {PARAM_ID_DEMO_FSR_L,         35},    /* 演示左FSR mm */

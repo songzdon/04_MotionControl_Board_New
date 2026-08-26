@@ -66,8 +66,10 @@ void DroneDoorFSM_Init(void)
     if (ParamStorage_Read(PARAM_ID_HOME_SEARCH_SPEED,&val,sizeof(val)) == STORAGE_OK) c->home_search_speed_pps = val;
     if (ParamStorage_Read(PARAM_ID_CENTER_DIR,      &val, sizeof(val)) == STORAGE_OK) c->center_direction = (uint8_t)(val & 0x01);
 
-    /* 同步归中方向到归中状态机（方向定义走向左限位的 DIR 电平） */
+    /* 同步归中方向：Center_Dir 为唯一方向参数，同时注入归中状态机与标定回零
+     * （方向语义：走向左限位所需的 DIR 电平） */
     CenterFSM_SetDirection(c->center_direction != 0);
+    Alg_SetM1HomeDirection(c->center_direction != 0);
 
     /* ---- 加载各轴系统参数（最大速度/默认方向） ---- */
     SystemParameters_t sys_p;
@@ -301,6 +303,7 @@ void DroneDoorFSM_SetCenterDirection(uint8_t direction)
     FSM_Context_t* c = FSM_GetContext();
     c->center_direction = (uint8_t)(direction & 0x01);
     CenterFSM_SetDirection(c->center_direction != 0);
+    Alg_SetM1HomeDirection(c->center_direction != 0);
     printf("Center direction set to %s\r\n",
            c->center_direction ? "FORWARD" : "BACKWARD");
 }

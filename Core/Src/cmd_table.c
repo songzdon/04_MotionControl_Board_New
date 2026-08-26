@@ -337,14 +337,14 @@ static bool param_parse_id(const char* str, uint16_t* out_id)
     else
         v = strtol(str, &end, 10);
 
-    if (end && *end == '\0' && v >= 0x0001 && v <= 0x0035)
+    if (end && *end == '\0' && v >= 0x0001 && v <= PARAM_ID_LAST)
     {
         *out_id = (uint16_t)v;
         return true;
     }
 
     /* 按参数名查找 */
-    for (uint16_t id = 0x0001; id <= 0x0035; id++)
+    for (uint16_t id = 0x0001; id <= PARAM_ID_LAST; id++)
     {
         Parameter_t p;
         if (ParamStorage_GetInfo(id, &p) == STORAGE_OK &&
@@ -393,7 +393,7 @@ static void cmd_param_get(int argc, char **argv)
     if (argc < 2)
     {
         printf("=== Parameter List ===\r\n");
-        for (uint16_t id = 0x0001; id <= 0x0035; id++)
+        for (uint16_t id = 0x0001; id <= PARAM_ID_LAST; id++)
         {
             Parameter_t p;
             if (ParamStorage_GetInfo(id, &p) != STORAGE_OK) continue;
@@ -487,20 +487,26 @@ static void cmd_param_set(int argc, char **argv)
     }
 
     StorageResult_t r = ParamStorage_Write(id, buf, p.data_size);
-    if (r == STORAGE_OK)
+    if (r == STORAGE_OK) {
         printf("Parameter 0x%04X %-20s set OK\r\n", id, p.param_name);
-    else
+        /* 归中参数被修改时立即重载，使新值马上生效（无需重启） */
+        CenterFSM_ReloadParams();
+    } else {
         printf("Parameter set failed: %d\r\n", (int)r);
+    }
 }
 
 static void cmd_param_reset(int argc, char **argv)
 {
     (void)argc; (void)argv;
     StorageResult_t r = ParamStorage_ResetToDefaults();
-    if (r == STORAGE_OK)
+    if (r == STORAGE_OK) {
         printf("Parameters reset to defaults OK\r\n");
-    else
+        /* 恢复默认后同步重载归中参数（含清空 Home_Valid） */
+        CenterFSM_ReloadParams();
+    } else {
         printf("Parameter reset failed: %d\r\n", (int)r);
+    }
 }
 
 /* ===================== 测试命令（旁路） ===================== */
@@ -555,7 +561,7 @@ const CmdEntry_t g_cmd_table[] = {
                                      CMD_STATE_HOME_FAILED_WAIT,
                                      0, cmd_close },
     { CMD_CENTER,       "center",      CMD_STATE_IDLE_DEBUG, 0, cmd_center },
-    { CMD_FIND_HOME,    "find_home",   CMD_STATE_IDLE_DEBUG, 0, cmd_find_home },
+    { CMD_FIND_HOME,    "find_home",   CMD_STATE_IDLE_DEBUG_FAULT, 0, cmd_find_home },
     { CMD_CENTER_DEMO,  "center_demo", CMD_STATE_IDLE_DEBUG, 0, cmd_center_demo },
     { CMD_STOP,         "stop",      CMD_STATE_ALL,    0, cmd_stop      },
 
@@ -572,11 +578,11 @@ const CmdEntry_t g_cmd_table[] = {
     { CMD_TAKEOFF_ACK,  "takeoff_ack",CMD_STATE_DOOR_OPEN_WAIT, 0, cmd_takeoff_ack},
 
     /* ---- 标定命令（旁路，参数化轴号） ---- */
-    { CMD_CALIB_HOME,    "calib_home",    CMD_STATE_IDLE_DEBUG, 1, cmd_calib_home    },
-    { CMD_CALIB_END,     "calib_end",     CMD_STATE_IDLE_DEBUG, 1, cmd_calib_end     },
-    { CMD_CALIB_TO_END,  "calib_to_end",  CMD_STATE_IDLE_DEBUG, 1, cmd_calib_to_end  },
-    { CMD_CALIB_SAVE,    "calib_save",    CMD_STATE_IDLE_DEBUG, 1, cmd_calib_save    },
-    { CMD_CALIB_PARAM,   "calib_param",   CMD_STATE_IDLE_DEBUG, 4, cmd_calib_param   },
+    { CMD_CALIB_HOME,    "calib_home",    CMD_STATE_IDLE_DEBUG_FAULT, 1, cmd_calib_home    },
+    { CMD_CALIB_END,     "calib_end",     CMD_STATE_IDLE_DEBUG_FAULT, 1, cmd_calib_end     },
+    { CMD_CALIB_TO_END,  "calib_to_end",  CMD_STATE_IDLE_DEBUG_FAULT, 1, cmd_calib_to_end  },
+    { CMD_CALIB_SAVE,    "calib_save",    CMD_STATE_IDLE_DEBUG_FAULT, 1, cmd_calib_save    },
+    { CMD_CALIB_PARAM,   "calib_param",   CMD_STATE_IDLE_DEBUG_FAULT, 4, cmd_calib_param   },
     { CMD_CALIB_PARAMS,  "calib_params",  CMD_STATE_ALL,        1, cmd_calib_params  },
 
     /* ---- 参数通用读写命令 ---- */

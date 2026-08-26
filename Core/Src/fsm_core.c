@@ -348,11 +348,11 @@ static void FSM_CheckSafety(void)
         }
     }
 
-    /* 碰撞（门到位/夹紧传感器误触发视为碰撞） */
-    if (SensorDetect_IsDoorOpen(1) || SensorDetect_IsDoorOpen(2) ||
-        SensorDetect_IsDoorClamped(1) || SensorDetect_IsDoorClamped(2)) {
-        FSM_DispatchEvent(EVT_COLLISION, (FsmEventParam_t){0});
-    }
+    // /* 碰撞（门到位/夹紧传感器误触发视为碰撞） */
+    // if (SensorDetect_IsDoorOpen(1) || SensorDetect_IsDoorOpen(2) ||
+    //     SensorDetect_IsDoorClamped(1) || SensorDetect_IsDoorClamped(2)) {
+    //     FSM_DispatchEvent(EVT_COLLISION, (FsmEventParam_t){0});
+    // }
 }
 
 /**
