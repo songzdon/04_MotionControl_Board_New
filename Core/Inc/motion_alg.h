@@ -215,6 +215,13 @@ bool Alg_CalibIsBusy(void);
 bool Alg_CalibIsOriginValid(uint8_t hw_axis);
 
 /**
+ * @brief  查询指定轴标定的末端位置（脉冲，门夹紧位置）
+ * @param  hw_axis 硬件轴号 1-3
+ * @retval 标定 end_pulse；未标定/非法返回 0
+ */
+uint32_t Alg_CalibGetEndPulse(uint8_t hw_axis);
+
+/**
  * @brief  查询指定轴回零状态（独立状态表示，替代标志位）
  * @param  hw_axis 硬件轴号 1-3
  * @retval 该轴回零状态（UNKNOWN/HOMING/HOMED/FAILED）

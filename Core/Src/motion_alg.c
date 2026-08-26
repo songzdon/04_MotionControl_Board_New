@@ -784,7 +784,31 @@ static void Alg_ProcessCalib(void)
 
     /* 运动到末端段 */
     if (axis->state == ALG_STATE_CALIB_TO_END) {
+        /* 加速段（Calib_ProcessRamp 仅处理加速） */
         Calib_ProcessRamp(hw);
+
+        /* 减速推进：已转 DECELERATING 时每周期走减速斜坡 */
+        if (axis->state == ALG_STATE_DECELERATING) {
+            Alg_ProcessRamp(alg);
+        }
+
+        /* 匀速接近目标：剩余距离 <= 刹车距离 → 转减速，避免高速硬停（撞击/噪声） */
+        if (axis->state == ALG_STATE_CALIB_TO_END && axis->current_pps > 0) {
+            int64_t remain = axis->target_pulse - axis->current_pulse;
+            if (remain < 0) remain = -remain;
+            uint32_t brake_pulses = (axis->current_pps * axis->current_pps) / (2 * axis->deceleration)
+                                  + (axis->current_pps * 2);
+            if (remain > 0 && (uint64_t)remain <= (uint64_t)brake_pulses) {
+                axis->target_pps = 0;
+                axis->ramp_start_speed = axis->current_pps;
+                axis->ramp_start_time = HAL_GetTick();
+                axis->ramp_time = (axis->ramp_start_speed * 1000) / axis->deceleration;
+                if (axis->ramp_time < 5) axis->ramp_time = 5;
+                axis->state = ALG_STATE_DECELERATING;
+            }
+        }
+
+        /* 减速到位（Alg_ProcessRamp 减速到 0 → IDLE）→ 完成 */
         if (axis->state == ALG_STATE_IDLE) {
             if (axis->current_pulse >= 0 && axis->current_pulse <= UINT32_MAX) {
                 cc->current_pulse = (uint32_t)axis->current_pulse;
@@ -972,6 +996,12 @@ bool Alg_CalibIsOriginValid(uint8_t hw_axis)
 {
     if (hw_axis < 1 || hw_axis > 3) return false;
     return (g_calib[hw_axis - 1].home_state == AXIS_HOME_HOMED);
+}
+
+uint32_t Alg_CalibGetEndPulse(uint8_t hw_axis)
+{
+    if (hw_axis < 1 || hw_axis > 3) return 0;
+    return g_calib[hw_axis - 1].end_pulse;
 }
 
 AxisHomeState_t Alg_GetAxisHomeState(uint8_t hw_axis)

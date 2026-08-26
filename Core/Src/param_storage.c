@@ -1495,14 +1495,17 @@ typedef struct {
     uint8_t  data[8];        // 最大块：uint32_t 数据 + uint32_t 校验和
 } EEPROM_BackupEntry_t;
 
-static EEPROM_BackupEntry_t eeprom_backup[64];
+/* 备份容量：必须 >= 参数表条目数（当前 66，新增参数需同步评估；曾因 64 上限
+ * 导致第 65/66 个参数在扇区重写时被遗漏而丢失/校验失败） */
+#define EEPROM_MAX_BACKUP   128U
+static EEPROM_BackupEntry_t eeprom_backup[EEPROM_MAX_BACKUP];
 static uint16_t eeprom_backup_count = 0;
 
 /* 备份参数扇区内所有参数当前值（从 SPI Flash 读取） */
 static void EEPROM_BackupAllParams(void)
 {
     eeprom_backup_count = 0;
-    for (uint16_t i = 0; i < param_table_size && eeprom_backup_count < 64; i++)
+    for (uint16_t i = 0; i < param_table_size && eeprom_backup_count < EEPROM_MAX_BACKUP; i++)
     {
         Parameter_t* p = &parameter_table[i];
         EEPROM_BackupEntry_t* e = &eeprom_backup[eeprom_backup_count++];

@@ -8,7 +8,7 @@
   *          - 四段式（高速接近→中速推动→极低速蠕行→停机释放），
   *            状态机仅切换"目标速度"，算法层按 MAX_ACCEL 梯形加减速平滑过渡
   *          - 唯一停机判据：双侧 FSR 同时触发（未接 FSR/光电时用演示模式模拟）
-  *          - 独立 Find_Home 回零 + 原点有效标志(Home_Valid)持久化作归中门禁
+  *          - 原点门禁统一认标定系统（calib_home 1 的 HOMED 状态），归中不再独立回零
   *          - 方向设置：center_direction 定义走向左限位的 DIR 电平（接线反转
   *            只改该参数，无需改代码）
   *          - 安全保护：右限位 / 空载(MAX_SAFE_PULSES) / 阶段超时 / 电机报警
@@ -37,7 +37,6 @@ extern "C" {
 /* 归中对外状态 */
 typedef enum {
     CENTER_STATE_IDLE = 0,   /* 空闲待机 */
-    CENTER_STATE_HOMING,     /* 回零中（find_home） */
     CENTER_STATE_RUNNING,    /* 归中运行中（四段流程） */
     CENTER_STATE_DONE,       /* 归中完成（双侧FSR停机） */
     CENTER_STATE_FAILED      /* 归中失败 */
@@ -100,20 +99,7 @@ void CenterFSM_Init(void);
 void CenterFSM_Process(void);
 
 /**
- * @brief  启动回零（Find_Home）：极低速向左限位移动，触发后设原点0并持久化 Home_Valid
- * @retval None
- */
-void CenterFSM_FindHome(void);
-
-/**
- * @brief  外部回零完成同步（上电 HOMING 完成 M1 回零后调用）：
- *         置 Home_Valid=1 并持久化、清 M1 硬件脉冲为原点
- * @retval None
- */
-void CenterFSM_MarkHomed(void);
-
-/**
- * @brief  演示指令自动前置回零：未回零时先回零，回零完成后自动启动演示归中
+ * @brief  演示指令启动归中演示：原点门禁统一认标定系统（calib_home），未标定则拒绝
  * @retval None
  */
 void CenterFSM_DemoAutoHome(void);
@@ -139,7 +125,7 @@ void CenterFSM_Stop(void);
 void CenterFSM_SetSoftLimitPulses(uint32_t pulses);
 
 /**
- * @brief  原点门禁：是否已回零（Home_Valid）
+ * @brief  原点门禁：M1 是否已建立原点基准（认标定系统 calib_home 的 HOMED 状态）
  * @retval true=已回零可归中
  */
 bool CenterFSM_IsHomeValid(void);

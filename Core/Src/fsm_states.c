@@ -89,12 +89,6 @@ void FSM_Homing_Process(void)
         return;
     }
 
-    /* M1 回零完成：同步归中原点标志（Home_Valid）与硬件位置，
-     * 使降落流程的归中门禁（CenterFSM_IsHomeValid）成立 */
-    if (s_homing_axis == 1) {
-        CenterFSM_MarkHomed();
-    }
-
     /* 依次回零下一轴 */
     if (s_homing_axis < 3) {
         s_homing_axis++;
@@ -114,6 +108,7 @@ void FSM_Idle_Enter(void)
     LOG_FSM("State: %s -> IDLE",
             FSM_StateToString(c->previous_state));
     c->flow_type = FLOW_TYPE_NONE;
+    c->flow_demo_mode = false;   /* 流程演示模式在回到 IDLE 时复位 */
 }
 void FSM_Idle_Exit(void)
 {
@@ -129,8 +124,9 @@ static void FSM_StartDoorOpen(void)
 {
     FSM_Context_t* c = FSM_GetContext();
     int64_t targets[3] = {0};
-    targets[HW_TO_ALG(AXIS_DOOR_LEFT_MOTOR)]  = MM_TO_PULSE(AXIS_DOOR_LEFT_MOTOR,  c->door_open_pos_mm);
-    targets[HW_TO_ALG(AXIS_DOOR_RIGHT_MOTOR)] = MM_TO_PULSE(AXIS_DOOR_RIGHT_MOTOR, c->door_open_pos_mm);
+    /* 开门目标 = 门开到位位置（标定原点 home=0）；门从夹紧(end_pulse)反向回到 0 */
+    targets[HW_TO_ALG(AXIS_DOOR_LEFT_MOTOR)]  = 0;
+    targets[HW_TO_ALG(AXIS_DOOR_RIGHT_MOTOR)] = 0;
     Alg_SyncMove(targets, c->user_door_open_speed_pps,
                  c->user_door_accel_pps_s, c->user_door_accel_pps_s);
     Log_MotionStart(AXIS_DOOR_LEFT_MOTOR, "OPEN", c->user_door_open_speed_pps, targets[HW_TO_ALG(AXIS_DOOR_LEFT_MOTOR)]);
@@ -186,7 +182,10 @@ void FSM_DoorOpenWait_Process(void)
 void FSM_HomeCentering_Enter(void)
 {
     FSM_Context_t* c = FSM_GetContext();
-    c->state_timeout = FSM_MOVE_TIMEOUT_MS;
+    /* 归中不限状态机超时：完成/失败由 center_fsm 内部状态驱动（OPENING 120s、阶段超时、
+     * 空载、右限位兜底）。OPENING 回张开位可能超 60s（M1 从远端 3000PPS×120s≈900mm），
+     * 用 FSM_MOVE_TIMEOUT_MS(60s) 会过早超时误杀。 */
+    c->state_timeout = 0;
     LOG_FSM("State: %s -> HOME_CENTERING",
             FSM_StateToString(c->previous_state));
     /* 原点门禁：未回零拒绝归中 */
@@ -195,9 +194,13 @@ void FSM_HomeCentering_Enter(void)
         FSM_ChangeState(SYS_STATE_HOME_FAILED_WAIT);
         return;
     }
-    /* 归中行程（mm）仅作安全上限软限位，不参与停机判据 */
-    CenterFSM_SetSoftLimitPulses((uint32_t)MM_TO_PULSE(AXIS_HOME_MOTOR, c->home_target_mm));
-    if (!CenterFSM_Start(false)) {
+    /* 归中行程（mm）仅作安全上限软限位；流程演示模式（flow_demo）用虚拟传感器归中，不设软限位 */
+    if (c->flow_demo_mode) {
+        CenterFSM_SetSoftLimitPulses(0);
+    } else {
+        CenterFSM_SetSoftLimitPulses((uint32_t)MM_TO_PULSE(AXIS_HOME_MOTOR, c->home_target_mm));
+    }
+    if (!CenterFSM_Start(c->flow_demo_mode)) {
         LOG_FSM("HOME_CENTERING: start failed, waiting for retry");
         FSM_ChangeState(SYS_STATE_HOME_FAILED_WAIT);
         return;
@@ -279,11 +282,14 @@ void FSM_HomeFailedWait_Process(void)
 static void FSM_StartDoorClose(void)
 {
     FSM_Context_t* c = FSM_GetContext();
-    int64_t targets[3] = {0};   /* 关门目标 = 0 */
+    int64_t targets[3] = {0};
+    /* 关门目标 = 标定末端（门夹紧位置 end_pulse）；未标定退化为 0（靠夹紧传感器/位置到位） */
+    targets[HW_TO_ALG(AXIS_DOOR_LEFT_MOTOR)]  = Alg_CalibGetEndPulse(AXIS_DOOR_LEFT_MOTOR);
+    targets[HW_TO_ALG(AXIS_DOOR_RIGHT_MOTOR)] = Alg_CalibGetEndPulse(AXIS_DOOR_RIGHT_MOTOR);
     Alg_SyncMove(targets, c->user_door_close_speed_pps,
                  c->user_door_accel_pps_s, c->user_door_accel_pps_s);
-    Log_MotionStart(AXIS_DOOR_LEFT_MOTOR, "CLOSE", c->user_door_close_speed_pps, 0);
-    Log_MotionStart(AXIS_DOOR_RIGHT_MOTOR, "CLOSE", c->user_door_close_speed_pps, 0);
+    Log_MotionStart(AXIS_DOOR_LEFT_MOTOR, "CLOSE", c->user_door_close_speed_pps, targets[HW_TO_ALG(AXIS_DOOR_LEFT_MOTOR)]);
+    Log_MotionStart(AXIS_DOOR_RIGHT_MOTOR, "CLOSE", c->user_door_close_speed_pps, targets[HW_TO_ALG(AXIS_DOOR_RIGHT_MOTOR)]);
 }
 
 void FSM_DoorClosing_Enter(void)
@@ -372,16 +378,15 @@ void FSM_Debug_Process(void)
  */
 static void FSM_CompleteDoorMotion(uint8_t close_not_open)
 {
-    FSM_Context_t* c = FSM_GetContext();
     uint8_t axis_mask = (1U << HW_TO_ALG(AXIS_DOOR_LEFT_MOTOR)) |
                         (1U << HW_TO_ALG(AXIS_DOOR_RIGHT_MOTOR));
     int64_t targets[3] = {0};
     if (close_not_open) {
-        targets[HW_TO_ALG(AXIS_DOOR_LEFT_MOTOR)]  = 0;
-        targets[HW_TO_ALG(AXIS_DOOR_RIGHT_MOTOR)] = 0;
+        targets[HW_TO_ALG(AXIS_DOOR_LEFT_MOTOR)]  = Alg_CalibGetEndPulse(AXIS_DOOR_LEFT_MOTOR);
+        targets[HW_TO_ALG(AXIS_DOOR_RIGHT_MOTOR)] = Alg_CalibGetEndPulse(AXIS_DOOR_RIGHT_MOTOR);
     } else {
-        targets[HW_TO_ALG(AXIS_DOOR_LEFT_MOTOR)]  = MM_TO_PULSE(AXIS_DOOR_LEFT_MOTOR,  c->door_open_pos_mm);
-        targets[HW_TO_ALG(AXIS_DOOR_RIGHT_MOTOR)] = MM_TO_PULSE(AXIS_DOOR_RIGHT_MOTOR, c->door_open_pos_mm);
+        targets[HW_TO_ALG(AXIS_DOOR_LEFT_MOTOR)]  = 0;   /* 开门到位 = 标定原点(门开到位) */
+        targets[HW_TO_ALG(AXIS_DOOR_RIGHT_MOTOR)] = 0;
     }
     /* 传感器触发时以目标位置修正坐标 */
     bool sensor_done = close_not_open

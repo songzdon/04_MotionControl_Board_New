@@ -48,10 +48,9 @@
 #define DEMO_FSR_R_DEFAULT             36U
 
 /* 回零专用参数 */
-#define CENTER_HOME_SPEED_PPS          1000U       /* 回零蠕行速度 PPS */
-#define CENTER_OPENING_SPEED_PPS        3000U       /* 前置张开回限位速度 PPS（快于 find_home 蠕行，覆盖远距离回张） */
-#define CENTER_HOME_BACKOFF_MM         5U         /* 已在原点时先退开距离 mm */
-#define CENTER_HOME_TIMEOUT_MS         120000U    /* 回零/张开超时 ms（3000PPS×120s≈900mm，覆盖绝大多数起始位置） */
+#define CENTER_OPENING_SPEED_PPS        5000U       /* 前置张开回限位速度 PPS（原点统一由 calib_home 标定建立） */
+#define CENTER_HOME_TIMEOUT_MS         200000U    /* 张开超时 ms（4000PPS×200s≈2000mm，覆盖 M1 全行程 1300mm，M1 从右限位回张开位需~130s） */
+#define CENTER_OPENING_RIGHT_GRACE_MS  1000U       /* OPENING 启动后右限位检测宽限 ms：允许从右限位脱离（避免停在右端时一启动就误判） */
 
 /* USER CODE END PD */
 
@@ -75,9 +74,8 @@ typedef struct {
     uint16_t demo_fsr_l_mm;
     uint16_t demo_fsr_r_mm;
 
-    /* ---- 方向 / 原点 ---- */
+    /* ---- 方向 ---- */
     uint8_t  direction;                 /* 1=DIR高走向左限位(回零方向), 0=DIR低走向左限位 */
-    bool     home_valid;                /* 原点有效标志（持久化到 Flash） */
 
     /* ---- 运行状态 ---- */
     CenterState_t state;
@@ -117,8 +115,6 @@ static CenterCtx_t s_ctx;
 /* USER CODE BEGIN PFP */
 
 static void Ctx_LoadParams(void);
-static void Ctx_SaveHomeValid(void);
-static void Ctx_LoadHomeValid(void);
 static uint16_t Ctx_LoadU16(uint16_t id, uint16_t def);
 static uint32_t Ctx_LoadU32(uint16_t id, uint32_t def);
 
@@ -129,7 +125,6 @@ static void Stage_Set(CenterStage_t stage);
 static void Fail(CenterErr_t err);
 
 static void Proc_Running(void);
-static void Proc_Homing(void);
 static void BeginPush(void);
 
 static const char* Ctx_ErrName(CenterErr_t err);
@@ -170,29 +165,14 @@ static void Ctx_LoadParams(void)
     s_ctx.demo_fsr_r_mm    = Ctx_LoadU16(PARAM_ID_DEMO_FSR_R,   DEMO_FSR_R_DEFAULT);
 
     s_ctx.direction        = (Ctx_LoadU16(PARAM_ID_CENTER_DIR, 1) != 0) ? 1 : 0;
-    Ctx_LoadHomeValid();
 
     printf("CenterFSM: HIGH=%u MID=%u LOW=%u ACCEL=%u | TIMEOUT H/M/L=%u/%u/%u SAFE=%lu | "
-           "DEMO PL/R=%u/%u FSR L/R=%u/%u mm | DIR=%u HOME_VALID=%d\r\n",
+           "DEMO PL/R=%u/%u FSR L/R=%u/%u mm | DIR=%u HOMED=%d\r\n",
            s_ctx.freq_high, s_ctx.freq_mid, s_ctx.freq_low, s_ctx.max_accel,
            s_ctx.high_timeout_ms, s_ctx.mid_timeout_ms, s_ctx.timeout_ms,
            (unsigned long)s_ctx.max_safe_pulses,
            s_ctx.demo_photo_l_mm, s_ctx.demo_photo_r_mm, s_ctx.demo_fsr_l_mm, s_ctx.demo_fsr_r_mm,
-           s_ctx.direction, s_ctx.home_valid ? 1 : 0);
-}
-
-static void Ctx_SaveHomeValid(void)
-{
-    uint8_t v = s_ctx.home_valid ? 1 : 0;
-    ParamStorage_Write(PARAM_ID_CENTER_HOME_VALID, &v, sizeof(v));
-}
-static void Ctx_LoadHomeValid(void)
-{
-    uint8_t v = 0;
-    if (ParamStorage_Read(PARAM_ID_CENTER_HOME_VALID, &v, sizeof(v)) == STORAGE_OK)
-        s_ctx.home_valid = (v != 0);
-    else
-        s_ctx.home_valid = false;
+           s_ctx.direction, Alg_CalibIsOriginValid(CENTER_MOTOR_HW) ? 1 : 0);
 }
 
 void CenterFSM_Init(void)
@@ -218,7 +198,8 @@ void CenterFSM_ReloadParams(void)
 
 bool CenterFSM_IsHomeValid(void)
 {
-    return s_ctx.home_valid;
+    /* 原点门禁统一认标定系统：M1 已 calib_home 标定即视为已回零（取消 CenterFSM 独立回零） */
+    return Alg_CalibIsOriginValid(CENTER_MOTOR_HW);
 }
 
 void CenterFSM_SetSoftLimitPulses(uint32_t pulses)
@@ -427,8 +408,10 @@ static void Proc_Running(void)
             return;
         }
         if (SensorDetect_IsMotorAlarm(CENTER_MOTOR_HW)) { Fail(CENTER_ERR_ALARM); return; }
-        /* 方向错误时避免盲目冲到右限位超时：立即报 RIGHT_LIMIT 便于诊断 */
-        if (SensorDetect_IsHomeRightLimit())            { Fail(CENTER_ERR_RIGHT_LIMIT); return; }
+        /* 方向错误/中途撞右限位判失败；但 OPENING 启动时可能本就在右限位（上轮停在右端），
+         * 给电机脱离缓冲时间，避免一启动就误判 RIGHT_LIMIT */
+        if (SensorDetect_IsHomeRightLimit() &&
+            (HAL_GetTick() - s_ctx.opening_start_tick) > CENTER_OPENING_RIGHT_GRACE_MS) { Fail(CENTER_ERR_RIGHT_LIMIT); return; }
         /* 到达左限位 → 张开完成，进入四段推动 */
         if (SensorDetect_IsHomeFound()) {
             MC_StopPulse(CENTER_MOTOR_HW);
@@ -521,77 +504,6 @@ static void Proc_Running(void)
     }
 }
 
-/* ===================== 回零处理 ===================== */
-static void Proc_Homing(void)
-{
-    /* 电机报警 */
-    if (SensorDetect_IsMotorAlarm(CENTER_MOTOR_HW)) {
-        MC_StopPulse(CENTER_MOTOR_HW);
-        s_ctx.state = CENTER_STATE_FAILED;
-        s_ctx.err   = CENTER_ERR_ALARM;
-        s_ctx.demo_pending = false;
-        printf("Center: find_home FAILED, M1 alarm\r\n");
-        return;
-    }
-
-    /* 已在原点：先退开脱离限位再搜索 */
-    if (s_ctx.homing_backoff) {
-        int64_t d = MC_GetHwPos(CENTER_MOTOR_HW) - s_ctx.homing_backoff_ref;
-        if (d < 0) d = -d;
-        if (d >= (int64_t)Alg_MmToPulse(1, CENTER_HOME_BACKOFF_MM)) {
-            MC_StopPulse(CENTER_MOTOR_HW);
-            s_ctx.homing_backoff = false;
-            bool home_dir = (s_ctx.direction != 0);
-            s_ctx.current_pps = CENTER_HOME_SPEED_PPS;
-            s_ctx.target_pps  = CENTER_HOME_SPEED_PPS;
-            MC_StartPulse(CENTER_MOTOR_HW, home_dir, CENTER_HOME_SPEED_PPS);
-            printf("Center: find_home backoff done, searching home\r\n");
-        }
-        return;
-    }
-
-    /* 左限位触发 → 回零完成 */
-    if (SensorDetect_IsHomeFound()) {
-        MC_StopPulse(CENTER_MOTOR_HW);
-        MC_ClearHwPos(CENTER_MOTOR_HW);
-        s_ctx.start_pulse = 0;
-        s_ctx.home_valid = true;
-        Ctx_SaveHomeValid();
-        s_ctx.current_pps = 0;
-        s_ctx.target_pps  = 0;
-        s_ctx.state = CENTER_STATE_IDLE;
-        printf("Center: find_home DONE, origin=0, Home_Valid=1\r\n");
-
-        /* 若为演示自动前置回零，回零完成后自动启动演示 */
-        if (s_ctx.demo_pending) {
-            s_ctx.demo_pending = false;
-            printf("Center: auto-start demo after home\r\n");
-            CenterFSM_Start(true);
-        }
-        return;
-    }
-
-    /* 右限位先触发 → 回零失败 */
-    if (SensorDetect_IsHomeRightLimit()) {
-        MC_StopPulse(CENTER_MOTOR_HW);
-        s_ctx.state = CENTER_STATE_FAILED;
-        s_ctx.err   = CENTER_ERR_RIGHT_LIMIT;
-        s_ctx.demo_pending = false;
-        printf("Center: find_home FAILED, right limit hit\r\n");
-        return;
-    }
-
-    /* 回零超时 */
-    if (HAL_GetTick() - s_ctx.homing_start_tick > CENTER_HOME_TIMEOUT_MS) {
-        MC_StopPulse(CENTER_MOTOR_HW);
-        s_ctx.state = CENTER_STATE_FAILED;
-        s_ctx.err   = CENTER_ERR_TIMEOUT;
-        s_ctx.demo_pending = false;
-        printf("Center: find_home TIMEOUT\r\n");
-        return;
-    }
-}
-
 /* ===================== 对外接口 ===================== */
 void CenterFSM_Process(void)
 {
@@ -600,77 +512,31 @@ void CenterFSM_Process(void)
         /* 同步 M1 位置/速度到算法层 axis0，供 UI 主页与 status 实时显示 */
         Alg_SetAxisPosition(0, MC_GetHwPos(CENTER_MOTOR_HW));
         Alg_SetAxisSpeed(0, s_ctx.current_pps);
-    } else if (s_ctx.state == CENTER_STATE_HOMING) {
-        Proc_Homing();
-        Alg_SetAxisPosition(0, MC_GetHwPos(CENTER_MOTOR_HW));
-        Alg_SetAxisSpeed(0, s_ctx.current_pps);
     }
-}
-
-void CenterFSM_FindHome(void)
-{
-    if (s_ctx.state == CENTER_STATE_RUNNING || s_ctx.state == CENTER_STATE_HOMING) {
-        printf("Center: busy, cannot find_home\r\n");
-        return;
-    }
-    if (SensorDetect_IsMotorAlarm(CENTER_MOTOR_HW)) {
-        printf("Center: M1 alarm, cannot find_home\r\n");
-        return;
-    }
-
-    s_ctx.state = CENTER_STATE_HOMING;
-    s_ctx.err   = CENTER_ERR_NONE;
-    s_ctx.demo_mode = false;
-    s_ctx.homing_start_tick = HAL_GetTick();
-    s_ctx.current_pps = CENTER_HOME_SPEED_PPS;
-    s_ctx.target_pps  = CENTER_HOME_SPEED_PPS;
-
-    bool home_dir = (s_ctx.direction != 0);
-    if (SensorDetect_IsHomeFound()) {
-        /* 已贴左限位：先反向退开脱离 */
-        s_ctx.homing_backoff = true;
-        s_ctx.homing_backoff_ref = MC_GetHwPos(CENTER_MOTOR_HW);
-        MC_StartPulse(CENTER_MOTOR_HW, !home_dir, CENTER_HOME_SPEED_PPS);
-        printf("Center: find_home start (backoff %dmm from left limit)\r\n", CENTER_HOME_BACKOFF_MM);
-    } else {
-        s_ctx.homing_backoff = false;
-        MC_StartPulse(CENTER_MOTOR_HW, home_dir, CENTER_HOME_SPEED_PPS);
-        printf("Center: find_home start, dir=%s\r\n", home_dir ? "FWD" : "BWD");
-    }
-}
-
-void CenterFSM_MarkHomed(void)
-{
-    s_ctx.home_valid = true;
-    s_ctx.start_pulse = 0;
-    MC_ClearHwPos(CENTER_MOTOR_HW);
-    Ctx_SaveHomeValid();
-    printf("Center: MarkHomed, Home_Valid=1 (boot homing sync)\r\n");
 }
 
 void CenterFSM_DemoAutoHome(void)
 {
-    if (s_ctx.state == CENTER_STATE_RUNNING || s_ctx.state == CENTER_STATE_HOMING) {
+    if (s_ctx.state == CENTER_STATE_RUNNING) {
         printf("Center: busy, cannot start demo\r\n");
         return;
     }
-    if (s_ctx.home_valid) {
-        CenterFSM_Start(true);   /* 已回零，直接演示 */
+    /* 原点门禁统一认标定系统：未标定则拒绝（找原点交给 calib_home） */
+    if (!CenterFSM_IsHomeValid()) {
+        printf("Center: M1 not homed, please run calib_home 1 first\r\n");
         return;
     }
-    s_ctx.demo_pending = true;
-    CenterFSM_FindHome();
-    printf("Center: demo auto-home started, will auto-start demo after homing\r\n");
+    CenterFSM_Start(true);   /* 已标定回零，直接演示 */
 }
 
 bool CenterFSM_Start(bool demo)
 {
-    if (s_ctx.state == CENTER_STATE_RUNNING || s_ctx.state == CENTER_STATE_HOMING) {
+    if (s_ctx.state == CENTER_STATE_RUNNING) {
         printf("Center: busy, cannot start\r\n");
         return false;
     }
-    if (!s_ctx.home_valid) {
-        printf("Center: not homed, please run find_home first\r\n");
+    if (!CenterFSM_IsHomeValid()) {
+        printf("Center: not homed, please run calib_home 1 first\r\n");
         return false;
     }
     if (SensorDetect_IsMotorAlarm(CENTER_MOTOR_HW)) {
@@ -713,7 +579,7 @@ bool CenterFSM_Start(bool demo)
 
 void CenterFSM_Stop(void)
 {
-    if (s_ctx.state == CENTER_STATE_RUNNING || s_ctx.state == CENTER_STATE_HOMING) {
+    if (s_ctx.state == CENTER_STATE_RUNNING) {
         MC_StopPulse(CENTER_MOTOR_HW);
         s_ctx.state = CENTER_STATE_IDLE;
         s_ctx.stage = CENTER_STAGE_NONE;

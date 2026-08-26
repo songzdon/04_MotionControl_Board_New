@@ -87,9 +87,9 @@ static void cmd_close(int argc, char **argv)
 
 static void cmd_center(int argc, char **argv)
 {
-    /* 原点门禁：未回零拒绝归中 */
+    /* 原点门禁：未回零拒绝归中（认标定系统 calib_home） */
     if (!CenterFSM_IsHomeValid()) {
-        printf("Center rejected: M1 not homed, run find_home first\r\n");
+        printf("Center rejected: M1 not homed, run calib_home 1 first\r\n");
         return;
     }
     /* 可选行程参数（mm）仅作安全上限软限位，不参与停机判据 */
@@ -108,17 +108,24 @@ static void cmd_center(int argc, char **argv)
     }
 }
 
-static void cmd_find_home(int argc, char **argv)
-{
-    (void)argc; (void)argv;
-    CenterFSM_FindHome();
-}
-
 static void cmd_center_demo(int argc, char **argv)
 {
     (void)argc; (void)argv;
     printf("Center demo requested (virtual sensors, ensure nest is EMPTY)\r\n");
     CenterFSM_DemoAutoHome();
+}
+
+static void cmd_flow_demo(int argc, char **argv)
+{
+    (void)argc; (void)argv;
+    /* 流程演示模式：归中阶段用虚拟传感器(Demo_*)跑完整 LANDING 闭环 */
+    if (!CenterFSM_IsHomeValid()) {
+        printf("Flow demo rejected: M1 not homed, run calib_home 1 first\r\n");
+        return;
+    }
+    FSM_GetContext()->flow_demo_mode = true;
+    FSM_DispatchEvent(EVT_OPEN_LANDING, (FsmEventParam_t){0});
+    printf("Flow demo started (LANDING, center uses virtual sensors)\r\n");
 }
 
 static void cmd_stop(int argc, char **argv)
@@ -561,8 +568,8 @@ const CmdEntry_t g_cmd_table[] = {
                                      CMD_STATE_HOME_FAILED_WAIT,
                                      0, cmd_close },
     { CMD_CENTER,       "center",      CMD_STATE_IDLE_DEBUG, 0, cmd_center },
-    { CMD_FIND_HOME,    "find_home",   CMD_STATE_IDLE_DEBUG_FAULT, 0, cmd_find_home },
     { CMD_CENTER_DEMO,  "center_demo", CMD_STATE_IDLE_DEBUG, 0, cmd_center_demo },
+    { CMD_FLOW_DEMO,    "flow_demo",   CMD_STATE_IDLE,      0, cmd_flow_demo },
     { CMD_STOP,         "stop",      CMD_STATE_ALL,    0, cmd_stop      },
 
     /* ---- 系统命令（旁路） ---- */

@@ -121,6 +121,7 @@ typedef struct {
 
     /* ---- 业务流程 ---- */
     FlowType_t    flow_type;          /* 当前起降流程 */
+    bool          flow_demo_mode;     /* 流程演示模式：归中用虚拟传感器(Demo_*)，便于无FSR/光电时演示 */
 
     /* ---- 归中机构 M1 ---- */
     int64_t       m1_hw_pos;          /* M1 实时脉冲坐标 */
