@@ -47,27 +47,34 @@ file(GLOB_RECURSE LVGL_SOURCES
 )
 # Add sources to executable
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/key.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/motor_control.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/sensor_detect.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/can_comm.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/drone_door_fsm.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/fsm_core.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/fsm_states.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/motion_alg.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/center_fsm.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/param_storage.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/spi.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/spi_flash.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/system_control.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/led_control.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/log_system.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/task_sched.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/cmd_parser.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/cmd_executor.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/cmd_table.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/tftlcd.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/lv_port_disp.c
+    # ---- comm: 通信与命令 ----
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/comm/can_comm.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/comm/cmd_parser.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/comm/cmd_executor.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/comm/cmd_table.c
+    # ---- fsm: 状态机 ----
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/fsm/fsm_core.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/fsm/fsm_states.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/fsm/drone_door_fsm.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/fsm/center_fsm.c
+    # ---- motor: 电机与运动算法 ----
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/motor/motor_control.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/motor/motion_alg.c
+    # ---- sensor: 传感器 ----
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/sensor/sensor_detect.c
+    # ---- storage: 存储 ----
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/storage/param_storage.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/storage/spi_flash.c
+    # ---- system: 系统工具 ----
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/system/system_control.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/system/led_control.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/system/log_system.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/system/task_sched.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/system/key.c
+    # ---- display: 显示驱动 ----
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/display/tftlcd.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/display/lv_port_disp.c
+    # ---- ui: LVGL 页面 ----
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/app.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/input.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/ui_common.c
@@ -82,6 +89,13 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Inc
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Inc/comm
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Inc/fsm
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Inc/motor
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Inc/sensor
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Inc/storage
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Inc/system
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Inc/display
     ${CMAKE_CURRENT_SOURCE_DIR}/lvgl
     ${CMAKE_CURRENT_SOURCE_DIR}/lvgl/src
 )
