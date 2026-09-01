@@ -66,19 +66,7 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
-static volatile uint32_t init_sequence = 0;
 static volatile uint32_t last_iwdg_feed_time = 0;
-static volatile uint8_t system_state = 0;
-static volatile uint32_t system_error_code = 0;
-static volatile uint32_t can_process_counter = 0;
-static volatile uint32_t motion_loop_counter = 0;
-static volatile uint32_t debug_print_counter = 0;
-static volatile bool motor_control_initialized = false;
-static volatile bool sensor_detect_initialized = false;
-static volatile bool can_comm_initialized = false;
-static volatile bool motion_alg_initialized = false;
-static volatile bool param_storage_initialized = false;
-/* UI 刷新周期由调度表(TaskSched 100ms)统一控制，不再用主循环局部时间门 */
 
 /* USER CODE END PV */
 
@@ -155,7 +143,7 @@ int main(void)
   TaskSched_Register(MC_HwTask, 10);                 /* 电机底层巡检 */
   TaskSched_Register(LED_Update, 50);                /* LED 指示 */
   TaskSched_Register(SafetyLight_Update, 50);        /* 独立安全灯/蜂鸣器 */
-  TaskSched_Register(WebSerial_PushTelemetry, 100);  /* 网页遥测推送 (10Hz) */
+  TaskSched_Register(WebSerial_PushTelemetry, 300);  /* 网页遥测推送 (10Hz) */
   TaskSched_Register(HandleSystemFaults, 200);       /* 故障周期检测 */
 #endif
 

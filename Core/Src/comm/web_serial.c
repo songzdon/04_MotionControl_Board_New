@@ -40,7 +40,14 @@ static void WebSerial_SendAck(const char* cmd, bool ok, const char* msg);
 static void ws_tx_kick(void)
 {
     __disable_irq();
-    if (HAL_UART_GetState(&huart2) == HAL_UART_STATE_READY && ws_tx_head != ws_tx_tail) {
+    /* 判断发送空闲必须用 gState（仅反映 TX 状态）：HAL_UART_GetState 返回
+     * gState|RxState 组合值，而 USART2 常驻接收中断(RxState=BUSY_RX=0x21)，
+     * 导致 GetState 恒为 0x21：
+     *   - ==READY(0x20)  → false（第一次错误修复）
+     *   - & BUSY_TX(0x22) → 0x21&0x22=0x20≠0 → false（第二次错误修复）
+     * 故必须直接判 huart2.gState == READY，与 HAL_UART_Transmit_IT 内部一致。 */
+    if ((huart2.gState == HAL_UART_STATE_READY) &&
+        (ws_tx_head != ws_tx_tail)) {
         HAL_UART_Transmit_IT(&huart2, &ws_tx_buf[ws_tx_tail], 1);
     }
     __enable_irq();
@@ -51,7 +58,8 @@ void WebSerial_Send(const char* data, uint16_t len)
 {
     for (uint16_t i = 0; i < len; i++) {
         uint16_t next = (uint16_t)((ws_tx_head + 1) % WS_TX_BUF_SIZE);
-        if (next == ws_tx_tail) return;   /* 缓冲满：丢弃后续字节 */
+        if (next == ws_tx_tail) 
+            return;   /* 缓冲满：丢弃后续字节 */
         ws_tx_buf[ws_tx_head] = (uint8_t)data[i];
         ws_tx_head = next;
     }
