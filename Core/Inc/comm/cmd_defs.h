@@ -88,6 +88,11 @@ typedef enum {
     CMD_MOVE,                     /* move <axis> <pulse> */
     CMD_REL,                      /* rel <axis> <pulse> */
 
+    /* ---- 网页上位机专用命令（Web Serial，输出 JSON） ---- */
+    CMD_GET_PARAMS,               /* get_params：读取 11 项运动参数 */
+    CMD_LIST_PARAMS,              /* list_params：枚举全部参数 */
+    CMD_SAVE_PARAMS,              /* save_params <11值>：保存运动参数 */
+
     CMD_COUNT
 } CmdCode_t;
 

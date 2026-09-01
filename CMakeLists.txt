@@ -42,9 +42,6 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined library search paths
 )
 
-file(GLOB_RECURSE LVGL_SOURCES
-    ${CMAKE_CURRENT_SOURCE_DIR}/lvgl/src/*.c
-)
 # Add sources to executable
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # ---- comm: 通信与命令 ----
@@ -52,6 +49,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/comm/cmd_parser.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/comm/cmd_executor.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/comm/cmd_table.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/comm/web_serial.c
     # ---- fsm: 状态机 ----
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/fsm/fsm_core.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/fsm/fsm_states.c
@@ -71,19 +69,6 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/system/log_system.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/system/task_sched.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/system/key.c
-    # ---- display: 显示驱动 ----
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/display/tftlcd.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/display/lv_port_disp.c
-    # ---- ui: LVGL 页面 ----
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/app.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/input.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/ui_common.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/page_main.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/page_param.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/page_gpio.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/page_flow.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/ui_popup.c
-    ${LVGL_SOURCES}
 )
 
 # Add include paths
@@ -95,15 +80,11 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Inc/sensor
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Inc/storage
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Inc/system
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Inc/display
-    ${CMAKE_CURRENT_SOURCE_DIR}/lvgl
-    ${CMAKE_CURRENT_SOURCE_DIR}/lvgl/src
 )
 
 # Add project symbols (macros)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined symbols
-    LV_LVGL_H_INCLUDE_SIMPLE=1
 )
 
 # Remove wrong libob.a library dependency when using cpp files

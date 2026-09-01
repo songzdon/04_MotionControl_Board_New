@@ -13,13 +13,8 @@
 #include <string.h>
 #include <stdlib.h>
 #include "usart.h"
-#include "ui/app.h"
-#include "ui/input.h"
-#include "ui/ui_popup.h"
 #include "param_storage.h"
-#include "tftlcd.h"
-#include "lvgl.h"
-#include "lv_port_disp.h"
+#include "web_serial.h"
 // ========== 打印当前提示符 ==========
 static void PrintCurrentPrompt(void)
 {
@@ -46,22 +41,9 @@ void ProcessSystemCommand(const char* cmd)
     strncpy(clean_cmd, cmd, sizeof(clean_cmd) - 1);
     clean_cmd[sizeof(clean_cmd) - 1] = '\0';
 
-    if (strcmp(cmd, "refresh") == 0) {
-        lv_obj_invalidate(lv_scr_act());
-        lv_timer_handler();
-        printf("LVGL refresh forced\n");
-        return;
-    }
-
-    if (strcmp(cmd, "reset_lcd") == 0) {
-        TFTLCD_Init();
-        printf("LCD reinitialized\n");
-        return;
-    }
-
-    char *argv[8];
+    char *argv[16];
     int argc;
-    if (!Cmd_ParseLine(clean_cmd, &argc, argv, 8)) {
+    if (!Cmd_ParseLine(clean_cmd, &argc, argv, 16)) {
         PrintCurrentPrompt();
         return;
     }
@@ -119,79 +101,24 @@ void CAN_ProcessIncomingMessages(void)
     }
 }
 
-#if SYS_DEBUG_ENABLE
-static uint16_t test_pps = 200;
-static bool motor_is_running = false;
-static bool motor_direction = false;
-static uint8_t motor_idx = 1;
-#endif
-#define FONT_SIZE       24
-#define LCD_DISP_X1     80    // 第一行 X（根据字符串长度估算居中）
-#define LCD_DISP_Y1     100   // 第一行 Y（上下居中）
-#define LCD_DISP_X2     80    // 第二行 X
-#define LCD_DISP_Y2     140   // 第二行 Y（第一行 + 40 间距）
+/* ==================== 按键后备处理（无屏模式，功能待确认） ==================== */
+void Key_FallbackHandler(uint8_t key_id, KeyEvent_t event)
+{
+    (void)event;
+    switch (key_id) {
+        case 1:   /* 原 KEY1：清故障（安全动作，保留） */
+            DroneDoorFSM_ClearFault();
+            printf("Fault cleared (KEY1 fallback)\r\n");
+            break;
+        default:
+            LOG_CMD("KEY%d fallback action not assigned (TODO)", key_id);
+            break;
+    }
+}
 
 void KEY_EventHandler(uint8_t key_id, KeyEvent_t event)
 {
-
-#if SYS_DEBUG_ENABLE
-    if (test_pps == 65535 || test_pps == 0) {
-        test_pps = 200;
-    }
-
-    if (motor_idx > 3 || motor_idx < 1) {
-        motor_idx = 1;
-    }
-
-    if (event == KEY_EVENT_PRESS) {
-        // 清屏并设置颜色
-        LCD_Clear(WHITE);
-        FRONT_COLOR = BLACK;
-        BACK_COLOR = WHITE;
-
-        char buf[32];
-        char status_str[32];
-        if (key_id == 0) {
-            MC_StartPulse(motor_idx, motor_direction, test_pps);
-            printf("StartPulse!\r\n");
-            motor_is_running = true;
-        }
-        else if (key_id == 1) {
-            MC_StopPulse(motor_idx);
-            printf("StopPulse!\r\n");
-            motor_is_running = false;
-        }
-        else if (key_id == 2) {
-            test_pps += 100;
-            if (test_pps > MOTOR_MAX_PPS) test_pps = MOTOR_MAX_PPS;
-            printf("test_pps=%u!\r\n", test_pps);
-        }
-        else if (key_id == 3) {
-            MC_StopPulse(motor_idx);
-            motor_is_running = false;
-            motor_idx += 1;
-            if (motor_idx > 3) motor_idx = 1;
-            printf("Motor index changed to %d!\r\n", motor_idx);
-        }
-        else if(key_id == 4){
-            motor_direction = !motor_direction;
-            printf("Direction toggled: %s\n", motor_direction ? "REV" : "FWD");
-        }
-
-        const char *dir_str = motor_direction ? "REV" : "FWD";
-        sprintf(status_str, "Motor %d: %s  %s", motor_idx, motor_is_running ? "RUN" : "STOP", dir_str);
-        LCD_ShowString(LCD_DISP_X1, LCD_DISP_Y1, 300, FONT_SIZE, FONT_SIZE, (uint8_t*)status_str);
-        // 显示 PPS
-        sprintf(buf, "PPS: %u", test_pps);
-        LCD_ShowString(LCD_DISP_X2, LCD_DISP_Y2, 300, FONT_SIZE, FONT_SIZE, (uint8_t*)buf);
-    }
-#else
-    if (event == KEY_EVENT_PRESS) {
-        Input_OnKeyEvent(key_id, KEY_EVENT_PRESS);
-    } else if (event == KEY_EVENT_RELEASE) {
-        Input_OnKeyEvent(key_id, KEY_EVENT_RELEASE);
-    }
-#endif
+    Key_FallbackHandler(key_id, event);
 }
 
 // ========== 复位原因检测（上电恢复判定用） ==========
@@ -218,7 +145,7 @@ void System_CheckStartupPopup(void)
 {
     if (s_manual_homing_popup_pending) {
         s_manual_homing_popup_pending = false;
-        UI_Popup_Show(POPUP_TYPE_MANUAL_HOMING);
+        LOG_SYS("Manual homing required (power-on)");
     }
 }
 
@@ -283,26 +210,16 @@ void InitializeModularSystem(void)
     LED_SetAll(0);
     LOG_SYS("All modules initialized");
     PrintCurrentPrompt();
-    TFTLCD_Init();
-    LCD_Clear(WHITE);
-    printf("LCD initialized\r\n");
-    HAL_TIM_Base_Start_IT(&htim6);
-    lv_init();
-    lv_port_disp_init();
-    printf("LVGL ready\r\n");
-    App_Init();                     // 构建全部页面并显示首页
-    App_LoadParams();               // 从FSM/EEPROM加载保存的参数到参数模型
-    App_RequestRefresh();           // 首屏刷新
-    System_CheckStartupPopup();     // UI就绪后显示上电手动回零提示弹窗
-    printf("ui initialized\r\n");
+    WebSerial_Init();               // 网页上位机串口(USART2)与遥测推送
+    LOG_SYS("Web serial console initialized");
 }
 
 /**
- * @brief 从FSM读取运动参数并同步到UI（兼容旧接口，内部委托 App_LoadParams）
+ * @brief 从FSM读取运动参数并同步到UI（无屏后保留空实现，兼容旧调用）
  */
 void System_LoadUIParams(void)
 {
-    App_LoadParams();
+    /* 无屏模式：参数由网页 get_params 命令按需读取，此处保留空实现兼容旧调用 */
 }
 
 // ========== 其他系统函数 ==========

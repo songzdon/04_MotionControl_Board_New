@@ -25,6 +25,9 @@
 
 /* USER CODE END 0 */
 
+/* 日志镜像弱钩子（默认空实现，web_serial.c 提供强实现转发到 USART2） */
+__attribute__((weak)) void Log_WebMirror(const char* line) { (void)line; }
+
 /* Private defines -----------------------------------------------------------*/
 /* USER CODE BEGIN PD */
 
@@ -188,6 +191,9 @@ void Log_Output(LogLevel_t level, LogModule_t module, const char* format, ...)
     
     // 输出到串口
     printf("%s", buffer);
+
+    // 镜像到网页上位机（USART2，弱钩子由 web_serial 实现）
+    Log_WebMirror(buffer);
 }
 
 /**

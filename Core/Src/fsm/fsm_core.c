@@ -14,7 +14,6 @@
 #include "sensor_detect.h"
 #include "can_comm.h"
 #include "log_system.h"
-#include "ui/ui_popup.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -120,7 +119,6 @@ static void act_clear_fault(FsmEventParam_t p)
         FSM_ChangeState(SYS_STATE_IDLE);
     } else {
         LOG_FSM("System requires manual homing. Please send home command.");
-        UI_Popup_Show(POPUP_TYPE_MANUAL_HOMING);
         /* 保持 FAULT 状态：fault_code 已清零，由 FSM_Fault_Process 接管后续恢复 */
     }
 }

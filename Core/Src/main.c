@@ -25,7 +25,6 @@
 #include "tim.h"
 #include "usart.h"
 #include "gpio.h"
-#include "fsmc.h"
 #include "spi.h"
 #include "motor_control.h"
 #include "sensor_detect.h"
@@ -38,10 +37,7 @@
 #include "drone_door_fsm.h"
 #include "led_control.h"
 #include "task_sched.h"
-#include "tftlcd.h"
-#include "lvgl.h"
-#include "lv_port_disp.h"
-#include "ui/app.h"
+#include "web_serial.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
@@ -84,8 +80,6 @@ static volatile bool motion_alg_initialized = false;
 static volatile bool param_storage_initialized = false;
 /* UI 刷新周期由调度表(TaskSched 100ms)统一控制，不再用主循环局部时间门 */
 
-extern volatile uint16_t txHead;
-extern volatile uint16_t txTail;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -136,7 +130,7 @@ int main(void)
   MX_TIM4_Init();
   MX_TIM8_Init();
   MX_USART1_UART_Init();
-  MX_FSMC_Init();
+  MX_USART2_UART_Init();
   MX_TIM6_Init();
   /* USER CODE BEGIN 2 */
 
@@ -161,7 +155,7 @@ int main(void)
   TaskSched_Register(MC_HwTask, 10);                 /* 电机底层巡检 */
   TaskSched_Register(LED_Update, 50);                /* LED 指示 */
   TaskSched_Register(SafetyLight_Update, 50);        /* 独立安全灯/蜂鸣器 */
-  TaskSched_Register(App_Refresh, 100);              /* UI 刷新 */
+  TaskSched_Register(WebSerial_PushTelemetry, 100);  /* 网页遥测推送 (10Hz) */
   TaskSched_Register(HandleSystemFaults, 200);       /* 故障周期检测 */
 #endif
 

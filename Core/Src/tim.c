@@ -21,7 +21,6 @@
 #include "tim.h"
 #include "motor_control.h"
 #include "motion_alg.h"
-#include "lvgl.h"
 
 /* USER CODE BEGIN 0 */
 
@@ -470,13 +469,8 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 {
     MotorHwHandle_t* motor = NULL;
 
-    /* TIM6 提供 LVGL tick */
-    if(htim->Instance == TIM6)
-    {
-      lv_tick_inc(1);
-    }
     /* TIM3对应电机1 */
-    else if(htim->Instance == TIM3)
+    if(htim->Instance == TIM3)
     {
         motor = MC_GetHwStatus(1);
         if(motor != NULL)
