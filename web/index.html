@@ -1,0 +1,999 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Drone Nest 上位机 · Web Serial</title>
+<style>
+:root {
+  --bg: #eef1f5;
+  --card: #ffffff;
+  --border: #e3e7ee;
+  --text: #1f2937;
+  --muted: #6b7280;
+  --accent: #3b82f6;
+  --accent-dark: #2563eb;
+  --green: #10b981;
+  --yellow: #f59e0b;
+  --red: #ef4444;
+  --gray: #9ca3af;
+  --shadow: 0 1px 3px rgba(15, 23, 42, .06), 0 1px 2px rgba(15, 23, 42, .04);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: var(--bg); color: var(--text); font-size: 14px; padding-bottom: 236px;
+}
+/* ============ 顶部栏 ============ */
+header {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 50;
+  background: #0f172a; color: #e2e8f0;
+  display: flex; align-items: center; gap: 14px;
+  padding: 10px 20px; flex-wrap: wrap; box-shadow: 0 1px 8px rgba(0,0,0,.25);
+}
+header .brand { display: flex; align-items: center; gap: 10px; }
+header .logo {
+  width: 26px; height: 26px; border-radius: 7px;
+  background: linear-gradient(135deg, #3b82f6, #06b6d4);
+  display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; color: #fff;
+}
+header .title { font-size: 16px; font-weight: 600; letter-spacing: .3px; }
+header .conn { display: flex; align-items: center; gap: 8px; padding: 4px 10px; border-radius: 999px; background: #1e293b; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--gray); transition: background .2s; }
+.dot.on { background: var(--green); box-shadow: 0 0 8px var(--green); }
+.dot.off { background: var(--red); box-shadow: 0 0 8px var(--red); }
+.dot.ing { background: var(--yellow); box-shadow: 0 0 8px var(--yellow); }
+header .conn .txt { font-size: 12.5px; }
+header .btns { display: flex; gap: 8px; }
+header button {
+  background: #1e293b; color: #e2e8f0; border: 1px solid #334155;
+  padding: 7px 14px; border-radius: 7px; cursor: pointer; font-size: 13px; transition: all .15s;
+}
+header button:hover:not(:disabled) { border-color: var(--accent); color: #fff; }
+header button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+header button.primary:hover:not(:disabled) { background: var(--accent-dark); }
+header button:disabled { opacity: .4; cursor: not-allowed; }
+header .switch { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #94a3b8; cursor: pointer; user-select: none; }
+header .switch input { cursor: pointer; }
+.hstat { display: flex; gap: 14px; align-items: center; margin-left: auto; flex-wrap: wrap; }
+.hstat .item { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: #94a3b8; }
+.pill {
+  padding: 3px 11px; border-radius: 999px; font-weight: 600; font-size: 12.5px;
+  background: #334155; color: #e2e8f0; min-width: 44px; text-align: center;
+}
+/* ============ 主体 ============ */
+main { max-width: 1240px; margin: 72px auto 0; padding: 16px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
+.card {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 14px; padding: 16px; box-shadow: var(--shadow);
+}
+.card h2 {
+  font-size: 12.5px; font-weight: 600; color: var(--muted);
+  text-transform: uppercase; letter-spacing: .6px; margin-bottom: 14px;
+  display: flex; align-items: center; gap: 8px;
+}
+.card h2::before { content: ''; width: 4px; height: 14px; border-radius: 2px; background: var(--accent); }
+/* ============ LED 灯 ============ */
+.led { width: 14px; height: 14px; border-radius: 50%; background: #cbd5e1; display: inline-block; transition: all .2s; }
+.led.g { background: var(--green); box-shadow: 0 0 8px var(--green); }
+.led.y { background: var(--yellow); box-shadow: 0 0 8px var(--yellow); }
+.led.r { background: var(--red); box-shadow: 0 0 8px var(--red); }
+.led.blink { animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: .25; } }
+/* 大号状态 LED */
+.big-led {
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  padding: 14px 10px; border-radius: 12px; background: #f8fafc; border: 1px solid var(--border);
+}
+.big-led .lamp { width: 34px; height: 34px; border-radius: 50%; background: #cbd5e1; transition: all .2s; }
+.big-led .lamp.g { background: var(--green); box-shadow: 0 0 14px var(--green), 0 0 30px rgba(16,185,129,.35); }
+.big-led .lamp.y { background: var(--yellow); box-shadow: 0 0 14px var(--yellow), 0 0 30px rgba(245,158,11,.35); }
+.big-led .lamp.r { background: var(--red); box-shadow: 0 0 14px var(--red), 0 0 30px rgba(239,68,68,.35); }
+.big-led .lamp.blink { animation: blink 1s steps(1) infinite; }
+.big-led .lbl { font-size: 12px; color: var(--muted); font-weight: 600; }
+.big-led .val { font-size: 15px; font-weight: 700; }
+/* ============ 码表 ============ */
+.gauges { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.gauge-box {
+  background: #f8fafc; border: 1px solid var(--border); border-radius: 12px;
+  padding: 12px 10px; display: flex; flex-direction: column; align-items: center; gap: 8px;
+}
+.gauge-box h3 { font-size: 13px; font-weight: 600; }
+.gauge-box svg { width: 100%; max-width: 190px; }
+.gauge-box .unit { font-size: 11px; color: var(--muted); }
+/* ============ 进度条 ============ */
+.bar { height: 10px; background: #e5e7eb; border-radius: 999px; overflow: hidden; }
+.bar > span { display: block; height: 100%; width: 0; border-radius: 999px; transition: width .3s ease; }
+.bar.g > span { background: linear-gradient(90deg, #10b981, #34d399); }
+.bar.b > span { background: linear-gradient(90deg, #3b82f6, #60a5fa); }
+.bar.y > span { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
+.pos { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
+.pos .bar { flex: 1; }
+.pos .val { font-size: 12px; font-family: "SF Mono", Consolas, monospace; font-weight: 600; white-space: nowrap; }
+.meta { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: var(--muted); width: 100%; }
+.meta .mini { display: flex; align-items: center; gap: 5px; }
+/* ============ 控制按钮 ============ */
+.ctrl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.ctrl button {
+  padding: 12px 8px; border: 1px solid var(--border); border-radius: 9px;
+  background: #f8fafc; cursor: pointer; font-size: 13px; font-weight: 500; transition: all .15s; color: var(--text);
+}
+.ctrl button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); transform: translateY(-1px); }
+.ctrl button:disabled { opacity: .4; cursor: not-allowed; }
+.ctrl button.danger:hover:not(:disabled) { border-color: var(--red); color: var(--red); }
+.ctrl button.ok:hover:not(:disabled) { border-color: var(--green); color: #059669; }
+.ctrl button:active:not(:disabled) { transform: scale(.97); }
+/* ============ 状态行 ============ */
+.row { display: flex; justify-content: space-between; align-items: center; padding: 7px 0; border-bottom: 1px dashed var(--border); }
+.row:last-child { border-bottom: none; }
+.row .k { color: var(--muted); }
+.row .v { font-weight: 600; font-family: "SF Mono", Consolas, monospace; }
+.v.green { color: var(--green); } .v.yellow { color: var(--yellow); } .v.red { color: var(--red); } .v.gray { color: var(--gray); }
+/* ============ 传感器 ============ */
+.sensors { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.sen {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 10px 4px; border: 1px solid var(--border); border-radius: 9px;
+  background: #f8fafc; font-size: 11.5px; color: var(--muted); transition: all .15s;
+}
+.sen .lamp { width: 16px; height: 16px; border-radius: 50%; background: #cbd5e1; transition: all .15s; }
+.sen.on { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+.sen.on .lamp { background: var(--green); box-shadow: 0 0 8px var(--green); }
+.sen.on.alarm { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+.sen.on.alarm .lamp { background: var(--red); box-shadow: 0 0 8px var(--red); }
+.sen.on.run .lamp { background: var(--yellow); box-shadow: 0 0 8px var(--yellow); }
+/* ============ 流程图 ============ */
+.flow-wrap { display: flex; gap: 20px; }
+.flow-col { flex: 1; min-width: 200px; }
+.flow-title {
+  font-weight: 700; text-align: center; padding: 8px; border-radius: 9px; margin-bottom: 12px; font-size: 14px; letter-spacing: .5px;
+  transition: all .2s;
+}
+.flow-title.active { background: var(--accent); color: #fff; box-shadow: 0 2px 8px rgba(59,130,246,.3); }
+.flow-title.inactive { background: #f1f5f9; color: var(--gray); }
+.flow-node {
+  display: flex; align-items: center; gap: 11px; padding: 10px 13px; border-radius: 9px;
+  border: 2px solid #e5e7eb; background: #fafbfc; transition: all .2s;
+}
+.flow-node .led { width: 15px; height: 15px; border-radius: 50%; flex-shrink: 0; background: #cbd5e1; transition: all .2s; }
+.flow-node .name { font-size: 13.5px; font-weight: 500; }
+.flow-node .tag { margin-left: auto; font-size: 11px; font-weight: 700; }
+.flow-node.pending { background: #f1f5f9; color: var(--gray); border-color: #e5e7eb; }
+.flow-node.pending .led { background: #cbd5e1; }
+.flow-node.done { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+.flow-node.done .led { background: var(--green); box-shadow: 0 0 7px var(--green); }
+.flow-node.done .tag { color: #059669; }
+.flow-node.run { background: #fffbeb; color: #92400e; border-color: #fbbf24; }
+.flow-node.run .led { background: var(--yellow); box-shadow: 0 0 7px var(--yellow); animation: blink 1s steps(1) infinite; }
+.flow-node.run .tag { color: #b45309; }
+.flow-node.wait { background: #eff6ff; color: #1d4ed8; border-color: #93c5fd; }
+.flow-node.wait .led { background: var(--accent); box-shadow: 0 0 7px var(--accent); animation: blink 1s steps(1) infinite; }
+.flow-node.wait .tag { color: #1d4ed8; }
+.flow-arrow { display: flex; justify-content: center; padding: 3px 0; }
+.flow-arrow svg { display: block; }
+.flow-hint {
+  margin-top: 14px; padding: 10px 14px; border-radius: 9px; text-align: center;
+  background: #eff6ff; color: #1d4ed8; font-size: 13px; font-weight: 600;
+}
+.flow-hint:empty { display: none; }
+@media (max-width: 720px) { .flow-wrap { flex-direction: column; } }
+/* ============ 参数 ============ */
+.params { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.param { display: flex; flex-direction: column; gap: 4px; }
+.param label { font-size: 12px; color: var(--muted); }
+.param .wrap { display: flex; gap: 6px; align-items: center; }
+.param input {
+  width: 100%; padding: 8px 11px; border: 1px solid var(--border);
+  border-radius: 7px; font-size: 14px; font-family: inherit; transition: border .15s;
+}
+.param input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(59,130,246,.12); }
+.param input.invalid { border-color: var(--red); }
+.param .unit { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.params-actions { grid-column: 1 / -1; display: flex; gap: 10px; margin-top: 6px; }
+.params-actions button { padding: 9px 16px; border: 1px solid var(--border); border-radius: 8px; background: #f8fafc; cursor: pointer; font-weight: 500; }
+.params-actions button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.params-actions button.primary:hover { background: var(--accent-dark); }
+/* 高级参数折叠组 */
+.adv-group { border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; margin-bottom: 10px; background: #fafbfc; }
+.adv-group summary { cursor: pointer; font-weight: 600; font-size: 13px; user-select: none; display: flex; align-items: center; gap: 8px; }
+.adv-group summary::marker { color: var(--accent); }
+.adv-group .gcnt { font-size: 11px; color: var(--muted); font-weight: 400; background: #e5e7eb; padding: 1px 8px; border-radius: 999px; }
+.adv-group .params { margin-top: 12px; }
+/* ============ 手动命令 ============ */
+.cmdline { display: flex; gap: 8px; }
+.cmdline input {
+  flex: 1; padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px;
+  font-family: "SF Mono", Consolas, monospace; transition: border .15s;
+}
+.cmdline input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(59,130,246,.12); }
+.cmdline button { padding: 9px 18px; border-radius: 8px; border: none; background: var(--accent); color: #fff; cursor: pointer; font-weight: 500; }
+.cmdline button:hover { background: var(--accent-dark); }
+.hint { font-size: 12px; color: var(--muted); margin-top: 8px; line-height: 1.7; }
+/* ============ 日志面板 ============ */
+#logpanel {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+  background: #0b1220; color: #cbd5e1; border-top: 1px solid #1f2937; box-shadow: 0 -4px 12px rgba(0,0,0,.25);
+}
+#loghead { display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: #0f172a; font-size: 13px; flex-wrap: wrap; }
+#loghead .lt { color: #64748b; font-size: 12px; }
+#loghead .filters { display: flex; gap: 6px; }
+#loghead .filters button {
+  background: #1e293b; color: #94a3b8; border: 1px solid #334155;
+  padding: 3px 11px; border-radius: 999px; font-size: 12px; cursor: pointer; transition: all .15s;
+}
+#loghead .filters button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+#loghead .filters button.active[data-lv="ERR"] { background: var(--red); border-color: var(--red); }
+#loghead .filters button.active[data-lv="WRN"] { background: var(--yellow); border-color: var(--yellow); color: #1f2937; }
+#loghead .spacer { flex: 1; }
+#loghead .tools { display: flex; gap: 6px; align-items: center; }
+#loghead .tools button {
+  background: #1e293b; color: #94a3b8; border: 1px solid #334155; padding: 3px 10px; border-radius: 6px; cursor: pointer; font-size: 12px;
+}
+#loghead .tools button:hover { color: #fff; border-color: #475569; }
+#loghead .tools button.on { color: var(--green); border-color: var(--green); }
+#log {
+  height: 150px; overflow-y: auto; padding: 8px 16px;
+  font-family: "SF Mono", Consolas, monospace; font-size: 12px; line-height: 1.7;
+}
+#log::-webkit-scrollbar { width: 8px; }
+#log::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+#log .l { white-space: pre-wrap; word-break: break-all; animation: fadeIn .15s ease; }
+#log .l .time { color: #475569; margin-right: 6px; }
+#log .l .lv { font-weight: 700; margin-right: 6px; }
+#log .l.ERR .lv { color: #f87171; } #log .l.WRN .lv { color: #fbbf24; } #log .l.INFO .lv { color: #60a5fa; }
+#log .l.DBG .lv { color: #94a3b8; } #log .l.VRB .lv { color: #64748b; }
+#log .l .mod { color: #64748b; margin-right: 6px; }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@media (max-width: 720px) {
+  .ctrl { grid-template-columns: repeat(2, 1fr); }
+  .params { grid-template-columns: 1fr; }
+  .gauges { grid-template-columns: 1fr; }
+  .hstat { margin-left: 0; }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand"><span class="logo">D</span><span class="title">Drone Nest 上位机</span></div>
+  <div class="conn"><span class="dot" id="connDot"></span><span class="txt" id="connText">未连接</span></div>
+  <div class="btns">
+    <button id="btnConnect" class="primary" onclick="connect()">连接串口</button>
+    <button id="btnDisconnect" onclick="disconnect()" disabled>断开</button>
+  </div>
+  <label class="switch"><input type="checkbox" id="autoReconnect" checked> 自动重连</label>
+  <div class="hstat">
+    <span class="item">运行 <span class="pill" id="hUptime">--</span></span>
+  </div>
+</header>
+
+<main>
+  <div class="grid">
+    <!-- 状态总览（大 LED） -->
+    <div class="card" style="grid-column: span 2">
+      <h2>系统状态</h2>
+      <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:10px">
+        <div class="big-led">
+          <span class="lamp" id="ledState"></span>
+          <span class="lbl">系统状态</span>
+          <span class="val" id="txtState">--</span>
+        </div>
+        <div class="big-led">
+          <span class="lamp" id="ledEstop"></span>
+          <span class="lbl">急停</span>
+          <span class="val" id="txtEstop">--</span>
+        </div>
+        <div class="big-led">
+          <span class="lamp" id="ledFault"></span>
+          <span class="lbl">故障码</span>
+          <span class="val" id="txtFault">--</span>
+        </div>
+        <div class="big-led">
+          <span class="lamp" id="ledHomed"></span>
+          <span class="lbl">回零完成</span>
+          <span class="val" id="txtHomed">--</span>
+        </div>
+        <div class="big-led">
+          <span class="lamp" id="ledFlow"></span>
+          <span class="lbl">流程</span>
+          <span class="val" id="txtFlow">--</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 三轴仪表盘（码表 + 进度条 + LED） -->
+    <div class="card" style="grid-column: span 2">
+      <h2>三轴仪表</h2>
+      <div class="gauges" id="gaugesBox"></div>
+    </div>
+
+    <!-- 飞行流程（流程图） -->
+    <div class="card" style="grid-column: span 2">
+      <h2>飞行流程</h2>
+      <div class="flow-wrap">
+        <div class="flow-col" id="flowLanding"></div>
+        <div class="flow-col" id="flowTakeoff"></div>
+      </div>
+      <div class="flow-hint" id="flowHint"></div>
+    </div>
+
+    <!-- 流程控制 -->
+    <div class="card">
+      <h2>流程控制</h2>
+      <div class="ctrl">
+        <button id="btnOpenLanding" onclick="send('open landing')">开门·降落</button>
+        <button id="btnOpenTakeoff" onclick="send('open takeoff')">开门·起飞</button>
+        <button id="btnClose" onclick="send('close')">关门</button>
+        <button id="btnCenter" onclick="send('center')">归中</button>
+        <button id="btnStop" class="danger" onclick="send('stop')">停止</button>
+        <button id="btnClearFault" class="ok" onclick="send('clear_fault')">清故障</button>
+        <button id="btnHome" onclick="send('home')">归中指令</button>
+        <button id="btnHomeAck" onclick="send('home_ack')">归中确认</button>
+        <button id="btnTakeoffAck" onclick="send('takeoff_ack')">起飞确认</button>
+        <button id="btnDebug" onclick="send('debug')">进入调试</button>
+        <button id="btnExitDebug" onclick="send('exit_debug')">退出调试</button>
+        <button id="btnGetParams" onclick="send('list_params')">读取参数</button>
+      </div>
+    </div>
+
+    <!-- 舱门 -->
+    <div class="card">
+      <h2>舱门状态</h2>
+      <div class="row"><span class="k">Door 1</span><span class="v" id="door1">--</span></div>
+      <div class="row"><span class="k">Door 2</span><span class="v" id="door2">--</span></div>
+    </div>
+
+    <!-- 传感器输入 -->
+    <div class="card">
+      <h2>传感器输入</h2>
+      <div class="sensors" id="gpioIn"></div>
+    </div>
+
+    <!-- 输出 -->
+    <div class="card">
+      <h2>输出状态</h2>
+      <div class="sensors" id="gpioOut"></div>
+    </div>
+
+    <!-- 参数 -->
+    <div class="card" style="grid-column: span 2">
+      <h2>运动参数</h2>
+      <div class="params" id="paramsBox"></div>
+      <div class="params-actions">
+        <button onclick="send('list_params')">读取</button>
+        <button class="primary" onclick="saveParams()">保存到设备</button>
+      </div>
+    </div>
+
+    <!-- 高级参数（全部可调参数） -->
+    <div class="card" style="grid-column: span 2">
+      <h2>高级参数 · 全部可调参数</h2>
+      <div id="advParamsBox"></div>
+      <div class="params-actions"><button onclick="send('list_params')">读取全部参数</button></div>
+    </div>
+
+    <!-- 标定 -->
+    <div class="card">
+      <h2>标定（单轴）</h2>
+      <div class="ctrl" style="grid-template-columns:repeat(2,1fr)">
+        <button id="calHome" onclick="calib('calib_home')">回零</button>
+        <button id="calEnd" onclick="calib('calib_end')">到另一端</button>
+        <button id="calToEnd" onclick="calib('calib_to_end')">去末端</button>
+        <button id="calSave" onclick="calib('calib_save')">保存位置</button>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:10px;align-items:center">
+        <span style="font-size:12px;color:var(--muted)">轴号</span>
+        <select id="calibAxis" style="padding:6px 10px;border:1px solid var(--border);border-radius:6px">
+          <option value="1">M1</option><option value="2">M2</option><option value="3">M3</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- 手动命令 -->
+    <div class="card" style="grid-column: span 2">
+      <h2>手动命令</h2>
+      <div class="cmdline">
+        <input id="cmdInput" placeholder="输入命令，如 status / motor 1 3000 10 1000" onkeydown="cmdKeydown(event)">
+        <button onclick="sendCmd()">发送</button>
+      </div>
+      <div class="hint">支持全部串口 Shell 命令：open/close/center/stop/clear_fault/home/home_ack/takeoff_ack/debug/exit_debug/status/log/calib_*/param_get/param_set/param_reset/motor/move/rel · ↑↓ 查看历史</div>
+    </div>
+  </div>
+</main>
+
+<div id="logpanel">
+  <div id="loghead">
+    <span class="lt">实时日志</span>
+    <div class="filters" id="logFilters">
+      <button data-lv="INFO" class="active" onclick="toggleFilter(this)">INFO</button>
+      <button data-lv="ERR" class="active" onclick="toggleFilter(this)">ERR</button>
+      <button data-lv="WRN" class="active" onclick="toggleFilter(this)">WRN</button>
+      <button data-lv="DBG" onclick="toggleFilter(this)">DBG</button>
+      <button data-lv="VRB" onclick="toggleFilter(this)">VRB</button>
+    </div>
+    <span class="spacer"></span>
+    <span class="lt" id="logCount">0 条</span>
+    <div class="tools">
+      <button id="btnAutoScroll" class="on" onclick="toggleAutoScroll()">自动滚动</button>
+      <button onclick="copyLog()">复制</button>
+      <button onclick="exportLog()">导出</button>
+      <button onclick="clearLog()">清空</button>
+    </div>
+  </div>
+  <div id="log"></div>
+</div>
+
+<script>
+/* ==================== 状态常量（与固件 SystemState_t 对齐） ==================== */
+const ST = { IDLE:0, HOMING:1, DOOR_OPENING:2, DOOR_OPEN_WAIT:3, HOME_CENTERING:4, HOME_ACK_WAIT:5, HOME_FAILED_WAIT:6, DOOR_CLOSING:7, FAULT:8, DEBUG:9 };
+const STATE_LED = { 0:'g', 1:'y', 2:'y', 3:'y', 4:'y', 5:'y', 6:'y', 7:'y', 8:'r', 9:'y' };
+const HOME_NAMES = ['--','..','OK','FAIL'];
+const HOME_LED = ['', 'y', 'g', 'r'];
+const FLOW_NAMES = ['无', '降落', '起飞'];
+
+/* ==================== 串口连接 ==================== */
+let port = null, writer = null, reader = null;
+let buffer = '';
+let reconnectTimer = null, reconnectTries = 0;
+let manualDisconnect = false;
+const encoder = new TextEncoder();
+
+async function connect() {
+  try {
+    stopReconnect();
+    manualDisconnect = false;
+    const p = await navigator.serial.requestPort();
+    await openPort(p);
+  } catch (e) {
+    if (e.name !== 'NotFoundError') addLog('ERR', '连接失败: ' + e.message);
+  }
+}
+async function openPort(p) {
+  await cleanupPort();                  // 关闭任何残留连接
+  try { await p.close(); } catch (e) {} // 若该端口已打开则先关闭，避免 "already open"
+  await p.open({ baudRate: 115200 });
+  port = p;
+  manualDisconnect = false;
+  stopReconnect();
+  writer = port.writable.getWriter();
+  setConn('on', '已连接');
+  addLog('SYS', '串口已连接');
+  send('list_params');
+  readLoop();
+}
+async function disconnect() {
+  manualDisconnect = true;
+  stopReconnect();
+  await cleanupPort();
+  setConn('off', '未连接');
+  addLog('SYS', '串口已断开');
+}
+async function cleanupPort() {
+  try { if (reader) { await reader.cancel(); reader = null; } } catch (e) {}
+  try { if (writer) { await writer.close(); writer = null; } } catch (e) {}
+  try { if (port) { await port.close(); port = null; } } catch (e) {}
+}
+function setConn(state, text) {
+  document.getElementById('connDot').className = 'dot ' + state;
+  document.getElementById('connText').textContent = text;
+  const on = state === 'on';
+  document.getElementById('btnConnect').disabled = on;
+  document.getElementById('btnDisconnect').disabled = !on;
+}
+function startReconnect() {
+  if (reconnectTimer) return;
+  reconnectTries = 0; setConn('ing', '重连中...');
+  reconnectTimer = setInterval(tryReconnect, 2000);
+}
+function stopReconnect() { if (reconnectTimer) { clearInterval(reconnectTimer); reconnectTimer = null; } }
+async function tryReconnect() {
+  reconnectTries++;
+  try {
+    const ports = await navigator.serial.getPorts();
+    if (!ports[0]) return;
+    await openPort(ports[0]);
+  } catch (e) {
+    if (reconnectTries > 30) { stopReconnect(); setConn('off', '未连接'); addLog('SYS', '自动重连超时，请手动点击"连接串口"'); }
+  }
+}
+function onDeviceDisconnect() {
+  if (manualDisconnect) return;         // 主动断开，不自动重连
+  if (reconnectTimer) return;
+  addLog('WRN', '串口设备已断开');
+  try { if (reader) { reader.cancel(); reader = null; } } catch (e) {}
+  try { if (writer) { writer.close(); writer = null; } } catch (e) {}
+  port = null; setConn('off', '已断开');
+  if (document.getElementById('autoReconnect').checked) startReconnect();
+}
+if ('serial' in navigator) {
+  navigator.serial.addEventListener('disconnect', () => onDeviceDisconnect());
+}
+
+/* ==================== 收发 ==================== */
+function send(text) { if (!writer) { addLog('ERR', '请先连接串口'); return; } writer.write(encoder.encode(text + '\r\n')); }
+async function readLoop() {
+  const ts = new TextDecoderStream();
+  const readable = port.readable.pipeThrough(ts);
+  const myReader = readable.getReader();
+  reader = myReader;
+  try {
+    while (true) { const { value, done } = await myReader.read(); if (done) break; handleData(value); }
+  } catch (e) {}
+  // 仅当仍是当前 reader 且非主动断开时，才视为意外断开
+  if (reader === myReader && port && !manualDisconnect) {
+    if (document.getElementById('autoReconnect').checked) onDeviceDisconnect();
+    else setConn('off', '已断开');
+  }
+}
+function handleData(text) {
+  buffer += text;
+  let idx;
+  while ((idx = buffer.indexOf('\n')) >= 0) {
+    const line = buffer.slice(0, idx).trim(); buffer = buffer.slice(idx + 1);
+    if (line) handleLine(line);
+  }
+}
+function handleLine(line) {
+  let o; try { o = JSON.parse(line); } catch (e) { return; }
+  switch (o.t) {
+    case 'hello': addLog('SYS', '设备在线: ' + o.name + ' v' + o.version); break;
+    case 'telemetry': queueTelemetry(o); break;
+    case 'params': renderParams(o); break;
+    case 'params_all': fillAllParams(o); break;
+    case 'log': addLog(o.level || 'INFO', o.msg, o.module); break;
+    case 'ack': addLog(o.ok ? 'INFO' : 'ERR', '[' + o.cmd + '] ' + o.msg); break;
+  }
+}
+
+/* ==================== 遥测渲染（rAF 节流） ==================== */
+let pendingTelemetry = null, renderScheduled = false;
+function queueTelemetry(o) {
+  pendingTelemetry = o;
+  if (!renderScheduled) {
+    renderScheduled = true;
+    requestAnimationFrame(() => { renderScheduled = false; if (pendingTelemetry) { renderTelemetry(pendingTelemetry); pendingTelemetry = null; } });
+  }
+}
+
+/* ==================== 码表（SVG 半圆仪表盘） ==================== */
+const GAUGE_MAX_MMS = 50;   // 码表量程 mm/s
+const CX = 100, CY = 115, R = 70;
+function buildGauge(i) {
+  let ticks = '';
+  for (let k = 0; k <= 4; k++) {
+    const a = Math.PI * (1 - k / 4);
+    ticks += `<line x1="${(CX + R * Math.cos(a)).toFixed(1)}" y1="${(CY - R * Math.sin(a)).toFixed(1)}" x2="${(CX + (R - 10) * Math.cos(a)).toFixed(1)}" y2="${(CY - (R - 10) * Math.sin(a)).toFixed(1)}" stroke="#9ca3af" stroke-width="2" stroke-linecap="round"/>`;
+  }
+  return `
+    <svg viewBox="0 0 200 130">
+      <path d="M ${CX - R} ${CY} A ${R} ${R} 0 0 1 ${CX + R} ${CY}" stroke="#e5e7eb" stroke-width="14" fill="none" stroke-linecap="round"/>
+      <path id="arc${i}" d="M ${CX - R} ${CY} A ${R} ${R} 0 0 1 ${CX + R} ${CY}" stroke="#10b981" stroke-width="14" fill="none" stroke-linecap="round"
+        stroke-dasharray="${(Math.PI * R).toFixed(1)}" stroke-dashoffset="${(Math.PI * R).toFixed(1)}"/>
+      ${ticks}
+      <g id="needle${i}">
+        <line x1="${CX}" y1="${CY}" x2="${CX - R + 16}" y2="${CY}" stroke="#10b981" stroke-width="4" stroke-linecap="round"/>
+      </g>
+      <circle cx="${CX}" cy="${CY}" r="7" fill="#334155"/>
+      <text id="gval${i}" x="${CX}" y="82" text-anchor="middle" font-size="21" font-weight="700" fill="#1f2937">0</text>
+      <text x="${CX}" y="128" text-anchor="middle" font-size="10" fill="#9ca3af">0</text>
+      <text x="${CX - R + 14}" y="128" text-anchor="middle" font-size="10" fill="#9ca3af">${GAUGE_MAX_MMS / 2}</text>
+      <text x="${CX + R - 14}" y="128" text-anchor="middle" font-size="10" fill="#9ca3af">${GAUGE_MAX_MMS}</text>
+    </svg>`;
+}
+function buildGauges() {
+  const box = document.getElementById('gaugesBox');
+  box.innerHTML = [1, 2, 3].map(i =>
+    `<div class="gauge-box"><h3>M${i} 轴</h3>${buildGauge(i - 1)}
+      <div class="pos" style="width:100%"><div class="bar g" style="flex:1"><span id="posBar${i - 1}"></span></div><span class="val" id="posVal${i - 1}">0 mm</span></div>
+      <div class="meta"><span class="mini"><span class="led" id="homeLed${i - 1}"></span><span id="homeTxt${i - 1}">回零 --</span></span><span id="pulse${i - 1}">0 pulse</span></div>
+    </div>`
+  ).join('');
+}
+buildGauges();
+
+function speedColor(mms) { return mms < 2.5 ? '#10b981' : (mms < 7.5 ? '#f59e0b' : '#ef4444'); }
+function renderGauge(i, mms) {
+  const frac = Math.min(Math.max(mms / GAUGE_MAX_MMS, 0), 1);
+  const angle = frac * 180;
+  const c = speedColor(mms);
+  document.getElementById('needle' + i).setAttribute('transform', `rotate(${angle} ${CX} ${CY})`);
+  document.getElementById('needle' + i).querySelector('line').setAttribute('stroke', c);
+  const arc = document.getElementById('arc' + i);
+  arc.setAttribute('stroke', c);
+  arc.setAttribute('stroke-dashoffset', (Math.PI * R * (1 - frac)).toFixed(1));
+  document.getElementById('gval' + i).textContent = mms.toFixed(1);
+  document.getElementById('gval' + i).setAttribute('fill', c);
+}
+function setBar(id, frac) { document.getElementById(id).style.width = Math.round(Math.min(Math.max(frac, 0), 1) * 100) + '%'; }
+function setLed(id, cls) { const el = document.getElementById(id); el.className = 'led ' + cls; }
+function setBigLed(id, cls, blink) {
+  const el = document.getElementById(id);
+  el.className = 'lamp ' + cls + (blink ? ' blink' : '');
+}
+
+/* ==================== 遥测渲染 ==================== */
+function renderTelemetry(o) {
+  document.getElementById('hUptime').textContent = fmtUptime(o.uptime);
+
+  // 大 LED
+  const s = o.state;
+  const stLed = STATE_LED[s] || '';
+  setBigLed('ledState', stLed, s === ST.FAULT);
+  document.getElementById('txtState').textContent = o.state_name || '--';
+  setBigLed('ledEstop', o.estop ? 'r' : 'g', o.estop);
+  document.getElementById('txtEstop').textContent = o.estop ? '触发' : '正常';
+  const hasFault = o.fault !== '0x0000';
+  setBigLed('ledFault', hasFault ? 'r' : 'g', hasFault);
+  document.getElementById('txtFault').textContent = o.fault === '0x0000' ? '无' : o.fault;
+  setBigLed('ledHomed', o.homed ? 'g' : 'y');
+  document.getElementById('txtHomed').textContent = o.homed ? '是' : '否';
+  setBigLed('ledFlow', o.flow ? 'y' : '');
+  document.getElementById('txtFlow').textContent = FLOW_NAMES[o.flow] || '无';
+
+  // 三轴码表 + 进度条 + 回零 LED
+  for (let i = 0; i < 3; i++) {
+    const a = o.axes[i]; if (!a) continue;
+    renderGauge(i, a.mms);
+    // 位置进度条：量程取归中距离 50mm
+    setBar('posBar' + i, a.mm / 50);
+    document.getElementById('posVal' + i).textContent = a.mm + ' mm';
+    setLed('homeLed' + i, HOME_LED[a.home] || '');
+    document.getElementById('homeTxt' + i).textContent = '回零 ' + (HOME_NAMES[a.home] || '--');
+    document.getElementById('pulse' + i).textContent = a.pulse + ' pulse';
+  }
+
+  // 舱门
+  renderDoor('door1', o.doors[0]);
+  renderDoor('door2', o.doors[1]);
+
+  // 流程图（降落/起飞 + 状态颜色）
+  renderFlow(o);
+
+  // 传感器
+  renderSensors('gpioIn', [
+    ['D1C', o.gpio_in.D1C, 'alarm'], ['D1O', o.gpio_in.D1O, ''], ['D2C', o.gpio_in.D2C, 'alarm'], ['D2O', o.gpio_in.D2O, ''],
+    ['HML', o.gpio_in.HML, ''], ['M1A', o.gpio_in.M1A, 'alarm'], ['M2A', o.gpio_in.M2A, 'alarm'], ['M3A', o.gpio_in.M3A, 'alarm'],
+    ['HMR', o.gpio_in.HMR, ''], ['EST', o.gpio_in.EST, 'alarm']
+  ]);
+  renderSensors('gpioOut', [
+    ['M1_DIR', o.gpio_out.M1_DIR, 'run'], ['M1_RUN', o.gpio_out.M1_RUN, 'run'],
+    ['M2_DIR', o.gpio_out.M2_DIR, 'run'], ['M2_RUN', o.gpio_out.M2_RUN, 'run'],
+    ['M3_DIR', o.gpio_out.M3_DIR, 'run'], ['M3_RUN', o.gpio_out.M3_RUN, 'run'],
+    ['L0', o.gpio_out.L0, ''], ['L1', o.gpio_out.L1, ''], ['L2', o.gpio_out.L2, ''], ['L3', o.gpio_out.L3, '']
+  ]);
+
+  updateButtons(o);
+}
+
+function renderDoor(id, d) {
+  if (!d) return;
+  let txt, cls;
+  if (d.clamped) { txt = 'CLAMPED!'; cls = 'red'; }
+  else if (d.open) { txt = 'Open'; cls = 'yellow'; }
+  else { txt = 'Closed'; cls = 'green'; }
+  const el = document.getElementById(id);
+  el.textContent = txt; el.className = 'v ' + cls;
+}
+
+/* ==================== 流程图（降落/起飞 + 状态颜色） ==================== */
+const PENDING = 0, DONE = 1, RUN = 2, WAIT = 3;
+const STEP_CLS = ['pending', 'done', 'run', 'wait'];
+const STEP_TAG = ['', '完成', '进行中', '等待'];
+const LANDING_STEPS = ['开门', '等待指令', '归中', '等待确认', '关门'];
+const TAKEOFF_STEPS = ['开门', '等待确认', '关门'];
+
+function calcFlow(state, flowType, homed) {
+  let l = [PENDING, PENDING, PENDING, PENDING, PENDING];
+  let t = [PENDING, PENDING, PENDING];
+  let hint = '';
+  switch (state) {
+    case ST.DOOR_OPENING:
+      l[0] = RUN; t[0] = RUN; hint = '开门中...'; break;
+    case ST.DOOR_OPEN_WAIT:
+      l[0] = DONE; t[0] = DONE;
+      if (flowType === 1) { l[1] = WAIT; hint = '等待归中指令（点「归中指令」）'; }
+      else { t[1] = WAIT; hint = '等待起飞确认（点「起飞确认」）'; }
+      break;
+    case ST.HOME_CENTERING:
+      l[0] = DONE; l[1] = DONE; l[2] = RUN; hint = '归中中...'; break;
+    case ST.HOME_ACK_WAIT:
+      l[0] = DONE; l[1] = DONE; l[2] = DONE; l[3] = WAIT; hint = '等待归中确认（点「归中确认」）'; break;
+    case ST.HOME_FAILED_WAIT:
+      l[0] = DONE; l[1] = DONE; l[2] = WAIT; hint = '归中失败，可重试归中或关门'; break;
+    case ST.DOOR_CLOSING:
+      l[0] = DONE; l[1] = DONE; l[2] = DONE; l[3] = DONE; l[4] = RUN;
+      t[0] = DONE; t[1] = DONE; t[2] = RUN; hint = '关门中...'; break;
+    case ST.FAULT:
+      hint = '故障状态，请先清故障'; break;
+    case ST.IDLE:
+      if (!homed) hint = '请先完成三轴回零'; break;
+  }
+  return { l, t, hint };
+}
+
+function flowArrow() {
+  return '<div class="flow-arrow"><svg width="14" height="18" viewBox="0 0 14 18"><path d="M7 0 V13 M2.5 9 L7 14 L11.5 9" stroke="#9ca3af" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>';
+}
+
+function renderFlowCol(title, steps, states, active) {
+  let html = `<div class="flow-title ${active ? 'active' : 'inactive'}">${title}</div>`;
+  for (let i = 0; i < steps.length; i++) {
+    const st = states[i];
+    html += `<div class="flow-node ${STEP_CLS[st]}"><span class="led"></span><span class="name">${steps[i]}</span><span class="tag">${STEP_TAG[st]}</span></div>`;
+    if (i < steps.length - 1) html += flowArrow();
+  }
+  return html;
+}
+
+function renderFlow(o, overrideHint) {
+  const { l, t, hint } = calcFlow(o.state, o.flow, o.homed);
+  document.getElementById('flowLanding').innerHTML = renderFlowCol('降落 LANDING', LANDING_STEPS, l, o.flow === 1);
+  document.getElementById('flowTakeoff').innerHTML = renderFlowCol('起飞 TAKEOFF', TAKEOFF_STEPS, t, o.flow === 2);
+  document.getElementById('flowHint').textContent = overrideHint || hint;
+}
+
+/* 页面加载时先渲染一次流程图骨架（未连接时显示 PENDING + 等待提示） */
+renderFlow({ state: 0, flow: 0, homed: false }, '等待连接串口...');
+
+/* 页面加载时先渲染一次传感器 LED 网格（未连接时全部灰） */
+renderSensors('gpioIn', [
+  ['D1C', false, 'alarm'], ['D1O', false], ['D2C', false, 'alarm'], ['D2O', false],
+  ['HML', false], ['M1A', false, 'alarm'], ['M2A', false, 'alarm'], ['M3A', false, 'alarm'],
+  ['HMR', false], ['EST', false, 'alarm']
+]);
+renderSensors('gpioOut', [
+  ['M1_DIR', false, 'run'], ['M1_RUN', false, 'run'],
+  ['M2_DIR', false, 'run'], ['M2_RUN', false, 'run'],
+  ['M3_DIR', false, 'run'], ['M3_RUN', false, 'run'],
+  ['L0', false], ['L1', false], ['L2', false], ['L3', false]
+]);
+
+function renderSensors(id, list) {
+  const el = document.getElementById(id);
+  el.innerHTML = list.map(([name, on, kind]) => {
+    let cls = on ? 'sen on' : 'sen';
+    if (on && kind) cls += ' ' + kind;
+    return `<div class="${cls}"><span class="lamp"></span><span>${name}</span></div>`;
+  }).join('');
+}
+
+/* ==================== 按钮状态联动 ==================== */
+function setEnabled(id, on) { const el = document.getElementById(id); if (el) el.disabled = !on; }
+function updateButtons(o) {
+  const s = o.state, estop = o.estop;
+  const inStates = (...xs) => xs.includes(s);
+  setEnabled('btnOpenLanding', inStates(ST.IDLE) && !estop);
+  setEnabled('btnOpenTakeoff', inStates(ST.IDLE) && !estop);
+  setEnabled('btnClose', inStates(ST.DOOR_OPENING, ST.DOOR_OPEN_WAIT, ST.HOME_CENTERING, ST.HOME_ACK_WAIT, ST.HOME_FAILED_WAIT) && !estop);
+  setEnabled('btnCenter', inStates(ST.IDLE, ST.DEBUG) && !estop);
+  setEnabled('btnClearFault', inStates(ST.FAULT));
+  setEnabled('btnHome', inStates(ST.DOOR_OPEN_WAIT, ST.HOME_FAILED_WAIT, ST.FAULT) && !estop);
+  setEnabled('btnHomeAck', inStates(ST.HOME_ACK_WAIT));
+  setEnabled('btnTakeoffAck', inStates(ST.DOOR_OPEN_WAIT));
+  setEnabled('btnDebug', inStates(ST.IDLE));
+  setEnabled('btnExitDebug', inStates(ST.DEBUG));
+  const calibOk = inStates(ST.IDLE, ST.DEBUG, ST.FAULT);
+  ['calHome', 'calEnd', 'calToEnd', 'calSave'].forEach(id => setEnabled(id, calibOk));
+}
+
+/* ==================== 参数 ==================== */
+/* 基础运动参数（save_params 批量保存，立即生效到 FSM） */
+const PARAM_DEFS = [
+  { key: 'cd',   id: '0x0016', name: '归中距离',     unit: 'mm',    min: 10,   max: 1000 },
+  { key: 'ds',   id: '0x0017', name: '开门速度',     unit: 'PPS',   min: 200,  max: 50000 },
+  { key: 'dcs',  id: '0x0018', name: '关门速度',     unit: 'PPS',   min: 200,  max: 50000 },
+  { key: 'acc',  id: '0x0019', name: '加减速度',     unit: 'PPS/s', min: 100,  max: 5000 },
+  { key: 'dop',  id: '0x001A', name: '开门到位位置', unit: 'mm',    min: 10,   max: 1000 },
+  { key: 'cps',  id: '0x001B', name: '归中推出速度', unit: 'PPS',   min: 200,  max: 50000 },
+  { key: 'hss',  id: '0x001C', name: '回零搜索速度', unit: 'PPS',   min: 200,  max: 50000 },
+  { key: 'm1',   id: '0x0009', name: 'M1 最大速度',  unit: 'PPS',   min: 200,  max: 50000 },
+  { key: 'm2',   id: '0x000A', name: 'M2 最大速度',  unit: 'PPS',   min: 200,  max: 50000 },
+  { key: 'm3',   id: '0x000B', name: 'M3 最大速度',  unit: 'PPS',   min: 200,  max: 50000 },
+  { key: 'cdir', id: '0x001D', name: '归中推出方向', unit: '0/1',   min: 0,    max: 1 },
+];
+
+/* 标定参数（三轴同构 8 项） */
+function hexId(v) { return '0x' + v.toString(16).toUpperCase().padStart(4, '0'); }
+function calibParams(m) { return [
+  { id: hexId(0x1E + (m - 1) * 8), name: '回零速度',   unit: 'PPS',   min: 200, max: 50000 },
+  { id: hexId(0x1F + (m - 1) * 8), name: '回零加速度', unit: 'PPS/s', min: 100, max: 5000 },
+  { id: hexId(0x20 + (m - 1) * 8), name: '末端速度',   unit: 'PPS',   min: 200, max: 50000 },
+  { id: hexId(0x21 + (m - 1) * 8), name: '末端加速度', unit: 'PPS/s', min: 100, max: 5000 },
+  { id: hexId(0x22 + (m - 1) * 8), name: '原点脉冲',   unit: 'pulse', min: 0,   max: 2147483647 },
+  { id: hexId(0x23 + (m - 1) * 8), name: '末端脉冲',   unit: 'pulse', min: 0,   max: 2147483647 },
+  { id: hexId(0x24 + (m - 1) * 8), name: '当前位置',   unit: 'pulse', min: 0,   max: 2147483647 },
+  { id: hexId(0x25 + (m - 1) * 8), name: '标定标志',   unit: 'flag',  min: 0,   max: 4294967295 },
+]; }
+
+/* 高级参数分组（param_set 逐个保存，写 EEPROM） */
+const ADV_GROUPS = [
+  { title: '标定参数 · M1', params: calibParams(1) },
+  { title: '标定参数 · M2', params: calibParams(2) },
+  { title: '标定参数 · M3', params: calibParams(3) },
+  { title: '归中自适应', params: [
+    { id: '0x0036', name: '高速接近',       unit: 'PPS',   min: 200, max: 50000 },
+    { id: '0x0037', name: '中速推动',       unit: 'PPS',   min: 200, max: 50000 },
+    { id: '0x0038', name: '低速蠕行',       unit: 'PPS',   min: 100, max: 5000 },
+    { id: '0x0039', name: '加减速斜率',     unit: 'PPS/s', min: 100, max: 5000 },
+    { id: '0x003A', name: 'LOW 超时',       unit: 'ms',    min: 0,   max: 60000 },
+    { id: '0x0041', name: 'HIGH 超时',      unit: 'ms',    min: 0,   max: 60000 },
+    { id: '0x0042', name: 'MID 超时',       unit: 'ms',    min: 0,   max: 60000 },
+    { id: '0x003B', name: '空载保护上限',   unit: 'pulse', min: 0,   max: 2147483647 },
+    { id: '0x0040', name: '原点有效标志',   unit: '0/1',   min: 0,   max: 1 },
+  ]},
+  { title: '系统与电机', params: [
+    { id: '0x0001', name: 'M1 默认速度',  unit: 'PPS',   min: 200, max: 50000 },
+    { id: '0x0002', name: 'M2 默认速度',  unit: 'PPS',   min: 200, max: 50000 },
+    { id: '0x0003', name: 'M3 默认速度',  unit: 'PPS',   min: 200, max: 50000 },
+    { id: '0x0004', name: 'M1 默认方向',  unit: '0/1',   min: 0,   max: 1 },
+    { id: '0x0005', name: 'M2 默认方向',  unit: '0/1',   min: 0,   max: 1 },
+    { id: '0x0006', name: 'M3 默认方向',  unit: '0/1',   min: 0,   max: 1 },
+    { id: '0x000C', name: 'M1 加速度',    unit: 'PPS/s', min: 100, max: 5000 },
+    { id: '0x000D', name: 'M2 加速度',    unit: 'PPS/s', min: 100, max: 5000 },
+    { id: '0x000E', name: 'M3 加速度',    unit: 'PPS/s', min: 100, max: 5000 },
+    { id: '0x0008', name: 'Z 轴原点位置', unit: 'pulse', min: 0,   max: 2147483647 },
+    { id: '0x0007', name: '故障标志',     unit: 'hex',   min: 0,   max: 4294967295 },
+    { id: '0x000F', name: '系统配置',     unit: 'flag',  min: 0,   max: 255 },
+  ]},
+  { title: '用户偏移与比例', params: [
+    { id: '0x0010', name: 'X 轴偏移', unit: '',   min: 0, max: 4294967295 },
+    { id: '0x0011', name: 'Y 轴偏移', unit: '',   min: 0, max: 4294967295 },
+    { id: '0x0012', name: 'Z 轴偏移', unit: '',   min: 0, max: 4294967295 },
+    { id: '0x0013', name: 'X 轴比例', unit: '‰',  min: 0, max: 10000 },
+    { id: '0x0014', name: 'Y 轴比例', unit: '‰',  min: 0, max: 10000 },
+    { id: '0x0015', name: 'Z 轴比例', unit: '‰',  min: 0, max: 10000 },
+  ]},
+  { title: '演示虚拟位置', params: [
+    { id: '0x003C', name: '左光电位置', unit: 'mm', min: 0, max: 1000 },
+    { id: '0x003D', name: '右光电位置', unit: 'mm', min: 0, max: 1000 },
+    { id: '0x003E', name: '左 FSR 位置', unit: 'mm', min: 0, max: 1000 },
+    { id: '0x003F', name: '右 FSR 位置', unit: 'mm', min: 0, max: 1000 },
+  ]},
+];
+
+function advId(hex) { return hex.replace('0x', ''); }
+
+function buildParamsBox() {
+  document.getElementById('paramsBox').innerHTML = PARAM_DEFS.map(p =>
+    `<div class="param"><label>${p.name}</label><div class="wrap"><input id="p_${p.key}" type="number" min="${p.min}" max="${p.max}" value="0" oninput="validateParam(this)"><span class="unit">${p.unit}</span></div></div>`
+  ).join('');
+}
+buildParamsBox();
+
+function buildAdvParams() {
+  const box = document.getElementById('advParamsBox');
+  box.innerHTML = ADV_GROUPS.map((g, gi) => `
+    <details class="adv-group" ${gi === 0 ? 'open' : ''}>
+      <summary>${g.title} <span class="gcnt">${g.params.length} 项</span></summary>
+      <div class="params">
+        ${g.params.map(p => `
+          <div class="param"><label>${p.name}</label>
+            <div class="wrap"><input id="a_${advId(p.id)}" type="number" min="${p.min}" max="${p.max}" value="0"><span class="unit">${p.unit}</span></div>
+          </div>`).join('')}
+      </div>
+      <div class="params-actions"><button class="primary" onclick="saveGroup(${gi})">保存 ${g.title}</button></div>
+    </details>`).join('');
+}
+buildAdvParams();
+
+function validateParam(el) {
+  const p = PARAM_DEFS.find(x => 'p_' + x.key === el.id);
+  if (!p) return;
+  const v = parseInt(el.value, 10);
+  el.classList.toggle('invalid', isNaN(v) || v < p.min || v > p.max);
+}
+function renderParams(o) {
+  PARAM_DEFS.forEach(p => { const el = document.getElementById('p_' + p.key); if (el && o[p.key] !== undefined) el.value = o[p.key]; });
+}
+/* 填充全部参数（params_all 帧，key 为十六进制 id） */
+function fillAllParams(o) {
+  const map = o.p || {};
+  PARAM_DEFS.forEach(p => { const el = document.getElementById('p_' + p.key); if (el && map[p.id] !== undefined) el.value = map[p.id]; });
+  ADV_GROUPS.forEach(g => g.params.forEach(p => {
+    const el = document.getElementById('a_' + advId(p.id));
+    if (el && map[p.id] !== undefined) el.value = map[p.id];
+  }));
+}
+function saveParams() {
+  const vals = PARAM_DEFS.map(p => {
+    const el = document.getElementById('p_' + p.key);
+    const v = parseInt(el.value, 10);
+    if (isNaN(v) || v < p.min || v > p.max) { el.classList.add('invalid'); addLog('ERR', '参数 ' + p.name + ' 超出范围 [' + p.min + ',' + p.max + ']'); return null; }
+    return v;
+  });
+  if (vals.some(v => v === null)) return;
+  send('save_params ' + vals.join(' '));
+}
+function saveGroup(gi) {
+  const g = ADV_GROUPS[gi];
+  let ok = true;
+  g.params.forEach(p => {
+    const el = document.getElementById('a_' + advId(p.id));
+    const v = parseInt(el.value, 10);
+    if (isNaN(v) || v < p.min || v > p.max) { el.classList.add('invalid'); addLog('ERR', p.name + ' 超出范围 [' + p.min + ',' + p.max + ']'); ok = false; }
+    else el.classList.remove('invalid');
+  });
+  if (!ok) return;
+  g.params.forEach(p => {
+    const el = document.getElementById('a_' + advId(p.id));
+    send('param_set ' + p.id + ' ' + el.value);
+  });
+  addLog('INFO', '已发送 ' + g.title + ' 保存命令');
+}
+function calib(cmd) { send(cmd + ' ' + document.getElementById('calibAxis').value); }
+
+/* ==================== 手动命令 + 历史 ==================== */
+const cmdHistory = []; let cmdIndex = -1;
+function cmdKeydown(e) {
+  const el = document.getElementById('cmdInput');
+  if (e.key === 'Enter') { sendCmd(); return; }
+  if (e.key === 'ArrowUp') { e.preventDefault(); if (cmdIndex < cmdHistory.length - 1) { cmdIndex++; el.value = cmdHistory[cmdHistory.length - 1 - cmdIndex]; } }
+  else if (e.key === 'ArrowDown') { e.preventDefault(); if (cmdIndex > 0) { cmdIndex--; el.value = cmdHistory[cmdHistory.length - 1 - cmdIndex]; } else { cmdIndex = -1; el.value = ''; } }
+}
+function sendCmd() {
+  const el = document.getElementById('cmdInput'); const v = el.value.trim();
+  if (!v) return;
+  cmdHistory.push(v); if (cmdHistory.length > 50) cmdHistory.shift(); cmdIndex = -1;
+  send(v); el.value = '';
+}
+
+/* ==================== 日志 ==================== */
+const enabledLevels = { INFO: true, ERR: true, WRN: true };
+let logCount = 0, autoScroll = true;
+const logEl = document.getElementById('log');
+logEl.addEventListener('scroll', () => {
+  const nearBottom = logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 12;
+  autoScroll = nearBottom;
+  document.getElementById('btnAutoScroll').classList.toggle('on', autoScroll);
+});
+function addLog(level, msg, module) {
+  level = level || 'INFO';
+  if (!enabledLevels[level]) return;
+  const div = document.createElement('div');
+  div.className = 'l ' + level;
+  div.innerHTML = '<span class="time">' + new Date().toLocaleTimeString('zh-CN', { hour12: false }) + '</span>' +
+    '<span class="lv">[' + level + ']</span>' + (module ? '<span class="mod">[' + module + ']</span>' : '') +
+    '<span>' + escapeHtml(msg) + '</span>';
+  logEl.appendChild(div);
+  while (logEl.children.length > 500) logEl.removeChild(logEl.firstChild);
+  if (autoScroll) logEl.scrollTop = logEl.scrollHeight;
+  logCount++; document.getElementById('logCount').textContent = logCount + ' 条';
+}
+function escapeHtml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function toggleFilter(btn) {
+  const lv = btn.dataset.lv;
+  btn.classList.toggle('active'); enabledLevels[lv] = btn.classList.contains('active');
+  for (const d of logEl.children) d.style.display = enabledLevels[d.className.split(' ')[1]] ? '' : 'none';
+}
+function toggleAutoScroll() { autoScroll = !autoScroll; document.getElementById('btnAutoScroll').classList.toggle('on', autoScroll); if (autoScroll) logEl.scrollTop = logEl.scrollHeight; }
+function getLogText() { return [...logEl.children].map(d => d.textContent).join('\n'); }
+function copyLog() {
+  const text = getLogText();
+  if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => addLog('SYS', '日志已复制'), () => fallbackCopy(text));
+  else fallbackCopy(text);
+}
+function fallbackCopy(text) { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); addLog('SYS', '日志已复制'); }
+function exportLog() {
+  const blob = new Blob([getLogText()], { type: 'text/plain' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'drone-nest-log-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.txt';
+  a.click(); URL.revokeObjectURL(a.href); addLog('SYS', '日志已导出');
+}
+function clearLog() { logEl.innerHTML = ''; logCount = 0; document.getElementById('logCount').textContent = '0 条'; }
+
+/* ==================== 工具 ==================== */
+function fmtUptime(s) {
+  if (s == null) return '--';
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  const p = n => String(n).padStart(2, '0');
+  return p(h) + ':' + p(m) + ':' + p(sec);
+}
+if (!('serial' in navigator)) {
+  document.getElementById('btnConnect').disabled = true;
+  addLog('ERR', '当前浏览器不支持 Web Serial，请使用 Chrome/Edge（localhost 或 https 打开）');
+}
+</script>
+</body>
+</html>
