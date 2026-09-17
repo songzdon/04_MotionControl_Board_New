@@ -576,12 +576,14 @@ static void Calib_LoadAxisParams(uint8_t hw, bool sync_runtime_pos)
 }
 
 /* ===================== 标定传感器抽象 ===================== */
+/* 门轴组（并联机构）：两端各自一套开关，任一触发即视为到位（OR）。
+ * 两组开关都装在同一个机构的同一端，任一侧可用即可标定，天然冗余。 */
 static bool Calib_OriginActive(uint8_t hw)
 {
     switch (hw) {
         case 1: return SensorDetect_IsHomeFound();       /* M1: 原点(左)限位 */
-        case 2: return SensorDetect_IsDoorOpen(1);       /* M2: 门开到位=原点(打开位) */
-        case 3: return SensorDetect_IsDoorOpen(2);       /* M3: 门开到位=原点(打开位) */
+        case 2:                                          /* 门轴组: 任一侧开门到位 */
+        case 3: return SensorDetect_IsDoorOpen(1) || SensorDetect_IsDoorOpen(2);
         default: return false;
     }
 }
@@ -589,8 +591,8 @@ static bool Calib_EndActive(uint8_t hw)
 {
     switch (hw) {
         case 1: return SensorDetect_IsHomeRightLimit();  /* M1: 右限位 */
-        case 2: return SensorDetect_IsDoorClamped(1);    /* M2: 门夹紧=末端(关闭位) */
-        case 3: return SensorDetect_IsDoorClamped(2);    /* M3: 门夹紧=末端(关闭位) */
+        case 2:                                          /* 门轴组: 任一侧夹紧到位 */
+        case 3: return SensorDetect_IsDoorClamped(1) || SensorDetect_IsDoorClamped(2);
         default: return false;
     }
 }
@@ -602,65 +604,180 @@ static bool Calib_HomeSearchDir(uint8_t hw)
     return (hw == 1) ? s_m1_home_dir : false;
 }
 
+/* ===================== 门轴组（并联门机构） =====================
+ * M2/M3 各带一根丝杆、并联驱动同一套门机构：任何标定动作都必须让两个轴
+ * 同时、同向、同速执行，否则两个电机会互相较劲（丢步/异响/报警）。
+ *
+ * 约定：
+ *  - 门轴组统一以 M2(轴2) 为"控制轴"；calib_* 传入轴号 3 时自动归一为 2；
+ *  - 组内所有轴的驱动、脉冲频率斜坡、轴状态、标定结果（原点/末端/当前脉冲、
+ *    标定标志、速度/加速度）全部成对同步，且**坐标强制同值**；
+ *  - 坐标同值是关键：它保证运行期 Alg_SyncMove() 两轴目标一致，
+ *    不会出现"只驱动一个电机"的较劲。
+ * M1 仍为单轴，不受影响。
+ */
+static inline bool Calib_IsDoorGroup(uint8_t hw) { return (hw == 2U) || (hw == 3U); }
+static inline uint8_t Calib_GroupSize(uint8_t hw) { return Calib_IsDoorGroup(hw) ? 2U : 1U; }
+static inline uint8_t Calib_GroupAxisAt(uint8_t hw, uint8_t idx)
+{
+    if (Calib_IsDoorGroup(hw)) return (idx == 0U) ? 2U : 3U;
+    return (idx == 0U) ? hw : 0U;
+}
+
+/* 组内各轴允许最大速度中的最小值（保证两轴同速） */
+static uint32_t Calib_GroupSpeedLimit(uint8_t hw)
+{
+    uint32_t lim = 0xFFFFFFFFU;
+    for (uint8_t i = 0; i < Calib_GroupSize(hw); i++) {
+        uint8_t alg = (uint8_t)(Calib_GroupAxisAt(hw, i) - 1U);
+        if (axis_max_pps[alg] < lim) lim = axis_max_pps[alg];
+    }
+    return lim;
+}
+
+/* 组内所有轴同时启动脉冲（同向同速） */
+static void Calib_DriveStart(uint8_t hw, bool direction, uint32_t pps)
+{
+    for (uint8_t i = 0; i < Calib_GroupSize(hw); i++) {
+        MC_StartPulse(Calib_GroupAxisAt(hw, i), direction, pps);
+    }
+}
+
+/* 组内所有轴同时停止 */
+static void Calib_DriveStop(uint8_t hw)
+{
+    for (uint8_t i = 0; i < Calib_GroupSize(hw); i++) {
+        Alg_StopAxis((uint8_t)(Calib_GroupAxisAt(hw, i) - 1U));
+    }
+}
+
+/* 组内所有轴设置同一轴状态（保持标定阶段状态一致） */
+static void Calib_SetGroupState(uint8_t hw, AlgState_t st)
+{
+    for (uint8_t i = 0; i < Calib_GroupSize(hw); i++) {
+        motionAlg.axis[Calib_GroupAxisAt(hw, i) - 1U].state = st;
+    }
+}
+
+/* 组内所有轴设置同一回零状态 */
+static void Calib_SetGroupHomeState(uint8_t hw, AxisHomeState_t st)
+{
+    for (uint8_t i = 0; i < Calib_GroupSize(hw); i++) {
+        g_calib[Calib_GroupAxisAt(hw, i) - 1U].home_state = st;
+    }
+}
+
+/* 组内所有轴设置同一脉冲坐标（保证两轴坐标恒等） */
+static void Calib_SetGroupPulse(uint8_t hw, int64_t pulse)
+{
+    for (uint8_t i = 0; i < Calib_GroupSize(hw); i++) {
+        motionAlg.axis[Calib_GroupAxisAt(hw, i) - 1U].current_pulse = pulse;
+    }
+}
+
+/* 停止组内所有轴，并把坐标对齐为"按运动方向取先到者"，返回对齐后的坐标。
+ * 说明：同一次 10ms 轮询内两侧可能同时触发，无法分辨"谁先"；按方向取走得少的
+ * 那一侧与"先触发侧"物理等价，且更保守（不会顶死）。
+ * 两轴坐标对齐后强制同值，供落盘与后续绝对位置运动使用。 */
+static int64_t Calib_StopGroupAlign(uint8_t hw, bool moving_positive)
+{
+    int64_t p = motionAlg.axis[Calib_GroupAxisAt(hw, 0) - 1U].current_pulse;
+
+    for (uint8_t i = 1; i < Calib_GroupSize(hw); i++) {
+        int64_t q = motionAlg.axis[Calib_GroupAxisAt(hw, i) - 1U].current_pulse;
+        if (moving_positive) { if (q < p) p = q; }
+        else                 { if (q > p) p = q; }
+    }
+
+    /* 现场诊断：打印两侧原始坐标与差值（= 两侧限位安装偏差 Δp） */
+    if (Calib_GroupSize(hw) > 1U) {
+        printf("Door group stop: M2=%ld M3=%ld (diff=%ld pulse) -> align %ld\r\n",
+               (long)motionAlg.axis[1].current_pulse,
+               (long)motionAlg.axis[2].current_pulse,
+               (long)(motionAlg.axis[2].current_pulse - motionAlg.axis[1].current_pulse),
+               (long)p);
+    }
+
+    Calib_DriveStop(hw);
+    Calib_SetGroupPulse(hw, p);
+    return p;
+}
+
 /* ===================== 标定内部函数 ===================== */
 static void Calib_CalculateRampTime(uint8_t hw)
 {
-    uint8_t alg = hw - 1;
-    AxisAlg_t *axis = &motionAlg.axis[alg];
-    uint32_t speed_diff = (axis->target_pps > axis->current_pps)
-                        ? axis->target_pps - axis->current_pps
-                        : axis->current_pps - axis->target_pps;
-    uint32_t accel = axis->acceleration;
+    uint32_t now = HAL_GetTick();
 
-    if (accel == 0) accel = ALG_MIN_ACCELERATION;
-    axis->ramp_time = (uint32_t)(((uint64_t)speed_diff * 1000ULL) / accel);
-    if (axis->ramp_time < 20U) axis->ramp_time = 20U;
-    axis->ramp_start_speed = axis->current_pps;
-    axis->ramp_start_time = HAL_GetTick();
-    axis->state = (axis->target_pps > axis->current_pps)
-                ? ALG_STATE_ACCELERATING : ALG_STATE_DECELERATING;
+    /* 组内所有轴用同一套斜坡参数（同一时刻起算），保证两轴速度曲线完全一致 */
+    for (uint8_t i = 0; i < Calib_GroupSize(hw); i++) {
+        uint8_t alg = (uint8_t)(Calib_GroupAxisAt(hw, i) - 1U);
+        AxisAlg_t *axis = &motionAlg.axis[alg];
+        uint32_t speed_diff = (axis->target_pps > axis->current_pps)
+                            ? axis->target_pps - axis->current_pps
+                            : axis->current_pps - axis->target_pps;
+        uint32_t accel = axis->acceleration;
+
+        if (accel == 0) accel = ALG_MIN_ACCELERATION;
+        axis->ramp_time = (uint32_t)(((uint64_t)speed_diff * 1000ULL) / accel);
+        if (axis->ramp_time < 20U) axis->ramp_time = 20U;
+        axis->ramp_start_speed = axis->current_pps;
+        axis->ramp_start_time = now;
+        axis->state = (axis->target_pps > axis->current_pps)
+                    ? ALG_STATE_ACCELERATING : ALG_STATE_DECELERATING;
+    }
 }
 
-/* 标定搜索启动：向目标方向匀速搜索，直到调用方覆盖 state 为具体阶段 */
+/* 标定搜索启动：向目标方向搜索，组内所有轴同时同向同速 */
 static void Calib_StartSearch(uint8_t hw, bool direction, uint32_t speed, uint32_t accel)
 {
     uint8_t alg = hw - 1;
-    AxisAlg_t *axis = &motionAlg.axis[alg];
     CalibCtx_t *cc = &g_calib[alg];
     int64_t search_target = direction ? INT64_MAX / 4 : INT64_MIN / 4;
 
-    if (speed > axis_max_pps[alg]) speed = axis_max_pps[alg];
+    /* 同速保护：取组内最小的轴最大速度，保证两轴速度一致 */
+    uint32_t lim = Calib_GroupSpeedLimit(hw);
+    if (speed > lim) speed = lim;
 
-    axis->target_pulse = search_target;
-    axis->current_pps = CALIB_MIN_SPEED;
-    axis->target_pps = speed;
-    axis->acceleration = accel;
-    axis->deceleration = accel;
-    axis->direction = direction;
+    for (uint8_t i = 0; i < Calib_GroupSize(hw); i++) {
+        AxisAlg_t *axis = &motionAlg.axis[Calib_GroupAxisAt(hw, i) - 1U];
+        axis->target_pulse = search_target;
+        axis->current_pps = CALIB_MIN_SPEED;
+        axis->target_pps = speed;
+        axis->acceleration = accel;
+        axis->deceleration = accel;
+        axis->direction = direction;
+    }
     Calib_CalculateRampTime(hw);
-    MC_StartPulse(hw, direction, CALIB_MIN_SPEED);
+    Calib_DriveStart(hw, direction, CALIB_MIN_SPEED);
     cc->timeout_tick = HAL_GetTick() + CALIB_TIMEOUT_MS;
 }
 
-/* 标定定位运动启动：运动到指定脉冲位置 */
+/* 标定定位运动启动：运动到指定脉冲位置（组内同时同向） */
 static void Calib_StartPositionMove(uint8_t hw, int64_t target, uint32_t speed, uint32_t accel)
 {
     uint8_t alg = hw - 1;
-    AxisAlg_t *axis = &motionAlg.axis[alg];
     CalibCtx_t *cc = &g_calib[alg];
+    /* 方向由控制轴决定，两轴必须同向（避免两轴起点不同时反向较劲） */
+    bool dir = (target > motionAlg.axis[alg].current_pulse);
 
-    if (speed > axis_max_pps[alg]) speed = axis_max_pps[alg];
-    axis->target_pulse = target;
-    axis->current_pps = CALIB_MIN_SPEED;
-    axis->target_pps = speed;
-    axis->acceleration = accel;
-    axis->deceleration = accel;
-    axis->direction = target > axis->current_pulse;
+    uint32_t lim = Calib_GroupSpeedLimit(hw);
+    if (speed > lim) speed = lim;
+
+    for (uint8_t i = 0; i < Calib_GroupSize(hw); i++) {
+        AxisAlg_t *axis = &motionAlg.axis[Calib_GroupAxisAt(hw, i) - 1U];
+        axis->target_pulse = target;
+        axis->current_pps = CALIB_MIN_SPEED;
+        axis->target_pps = speed;
+        axis->acceleration = accel;
+        axis->deceleration = accel;
+        axis->direction = dir;
+    }
     Calib_CalculateRampTime(hw);
-    MC_StartPulse(hw, axis->direction, CALIB_MIN_SPEED);
+    Calib_DriveStart(hw, dir, CALIB_MIN_SPEED);
     cc->timeout_tick = HAL_GetTick() + CALIB_TIMEOUT_MS;
 }
 
+/* 标定结果落盘：组内所有轴写同一组值（坐标/标志强制同值） */
 static void Calib_SaveParams(uint8_t hw)
 {
     uint8_t alg = hw - 1;
@@ -669,37 +786,83 @@ static void Calib_SaveParams(uint8_t hw)
     uint32_t end = cc->end_pulse;
     uint32_t current = cc->current_pulse;
     uint32_t flags = cc->calib_flags;
-    ParamStorage_Write(Calib_ParamId(hw, 4), &origin, sizeof(origin));
-    ParamStorage_Write(Calib_ParamId(hw, 5), &end, sizeof(end));
-    ParamStorage_Write(Calib_ParamId(hw, 6), &current, sizeof(current));
-    ParamStorage_Write(Calib_ParamId(hw, 7), &flags, sizeof(flags));
+
+    for (uint8_t i = 0; i < Calib_GroupSize(hw); i++) {
+        uint8_t h = Calib_GroupAxisAt(hw, i);
+        CalibCtx_t *ci = &g_calib[h - 1U];
+        /* 同步各自的 RAM 上下文，保证 calib_params 2/3 显示一致 */
+        ci->origin_pulse  = origin;
+        ci->end_pulse     = end;
+        ci->current_pulse = current;
+        ci->calib_flags   = flags;
+
+        ParamStorage_Write(Calib_ParamId(h, 4), &origin, sizeof(origin));
+        ParamStorage_Write(Calib_ParamId(h, 5), &end, sizeof(end));
+        ParamStorage_Write(Calib_ParamId(h, 6), &current, sizeof(current));
+        ParamStorage_Write(Calib_ParamId(h, 7), &flags, sizeof(flags));
+    }
 }
 
 static void Calib_Finish(uint8_t hw, bool success)
 {
-    uint8_t alg = hw - 1;
-    Alg_StopAxis(alg);
+    Calib_DriveStop(hw);
     if (!success) {
-        motionAlg.axis[alg].state = ALG_STATE_ERROR;
-        g_calib[alg].home_state = AXIS_HOME_FAILED;   /* 回零失败 */
+        Calib_SetGroupState(hw, ALG_STATE_ERROR);
+        Calib_SetGroupHomeState(hw, AXIS_HOME_FAILED);   /* 回零失败 */
         printf("Axis %d calibration operation failed\r\n", hw);
     }
-    g_calib[alg].stage = CALIB_IDLE;
+    for (uint8_t i = 0; i < Calib_GroupSize(hw); i++) {
+        g_calib[Calib_GroupAxisAt(hw, i) - 1U].stage = CALIB_IDLE;
+    }
     g_calib_active = 0;
 }
 
-/* 标定速度斜坡（加速段由通用斜坡处理，保持标定阶段状态） */
+/* 标定速度斜坡（加速段由通用斜坡处理，保持标定阶段状态）；组内同步推进 */
 static void Calib_ProcessRamp(uint8_t hw)
 {
-    uint8_t alg = hw - 1;
-    AxisAlg_t *axis = &motionAlg.axis[alg];
-    AlgState_t calib_state = axis->state;
+    for (uint8_t i = 0; i < Calib_GroupSize(hw); i++) {
+        uint8_t alg = (uint8_t)(Calib_GroupAxisAt(hw, i) - 1U);
+        AxisAlg_t *axis = &motionAlg.axis[alg];
+        AlgState_t calib_state = axis->state;
 
-    if (axis->current_pps < axis->target_pps) {
-        axis->state = ALG_STATE_ACCELERATING;
-        Alg_ProcessRamp(alg);
-        if (axis->state == ALG_STATE_ACCELERATING || axis->state == ALG_STATE_RUNNING)
-            axis->state = calib_state;
+        if (axis->current_pps < axis->target_pps) {
+            axis->state = ALG_STATE_ACCELERATING;
+            Alg_ProcessRamp(alg);
+            if (axis->state == ALG_STATE_ACCELERATING || axis->state == ALG_STATE_RUNNING)
+                axis->state = calib_state;
+        }
+    }
+}
+
+/* 组内已进入减速的轴推进减速斜坡（保证两轴减速曲线一致） */
+static void Calib_ProcessDecel(uint8_t hw)
+{
+    for (uint8_t i = 0; i < Calib_GroupSize(hw); i++) {
+        uint8_t alg = (uint8_t)(Calib_GroupAxisAt(hw, i) - 1U);
+        if (motionAlg.axis[alg].state == ALG_STATE_DECELERATING) {
+            Alg_ProcessRamp(alg);
+        }
+    }
+}
+
+/* “剩余距离 ≤ 刹车距离 → 转减速”判定（单轴） */
+static void Calib_ApproachEnd(uint8_t alg)
+{
+    AxisAlg_t *axis = &motionAlg.axis[alg];
+
+    if (axis->state != ALG_STATE_CALIB_TO_END || axis->current_pps == 0U) return;
+
+    int64_t remain = axis->target_pulse - axis->current_pulse;
+    if (remain < 0) remain = -remain;
+    uint32_t brake_pulses = (axis->current_pps * axis->current_pps) / (2U * axis->deceleration)
+                          + (axis->current_pps * 2U);
+    if (remain > 0 && (uint64_t)remain <= (uint64_t)brake_pulses) {
+        axis->target_pps = 0;
+        axis->ramp_start_speed = axis->current_pps;
+        axis->ramp_start_time = HAL_GetTick();
+        axis->ramp_time = (axis->ramp_start_speed * 1000U) / axis->deceleration;
+        if (axis->ramp_time < 5U) axis->ramp_time = 5U;
+        axis->state = ALG_STATE_DECELERATING;
     }
 }
 
@@ -723,21 +886,22 @@ static void Alg_ProcessCalib(void)
 
     /* 回程到原点：空闲且原点有效 → 确认原点并进入下一段 */
     if (axis->state == ALG_STATE_IDLE && Calib_OriginActive(hw)) {
-        axis->current_pulse = 0;
+        /* 原点 = 开门位：组内所有轴坐标清零并强制同值 */
+        Calib_SetGroupPulse(hw, 0);
         cc->current_pulse = 0;
         cc->origin_pulse = 0;
-        cc->home_state = AXIS_HOME_HOMED;   /* 回零状态：已回零 */
+        Calib_SetGroupHomeState(hw, AXIS_HOME_HOMED);   /* 回零状态：已回零 */
         cc->calib_flags |= CALIB_FLAG_CURRENT_VALID;
         Calib_SaveParams(hw);
         if (cc->stage == CALIB_RETURN_ORIGIN_FOR_END) {
             cc->stage = CALIB_SEARCH_END;
             Calib_StartSearch(hw, true, cc->end_speed, cc->end_accel);
-            axis->state = ALG_STATE_CALIB_END_SEARCH;
+            Calib_SetGroupState(hw, ALG_STATE_CALIB_END_SEARCH);
             printf("Axis %d origin confirmed, end search started\r\n", hw);
         } else if (cc->stage == CALIB_RETURN_ORIGIN_FOR_MOVE) {
             cc->stage = CALIB_MOVE_END;
             Calib_StartPositionMove(hw, (int64_t)cc->end_pulse, cc->end_speed, cc->end_accel);
-            axis->state = ALG_STATE_CALIB_TO_END;
+            Calib_SetGroupState(hw, ALG_STATE_CALIB_TO_END);
             printf("Axis %d origin confirmed, move to end started\r\n", hw);
         }
         return;
@@ -757,10 +921,14 @@ static void Alg_ProcessCalib(void)
      * 故此处按阶段补一次判定。 */
     if (cc->stage == CALIB_MOVE_END && axis->state == ALG_STATE_IDLE) {
         if (axis->current_pulse >= 0 && axis->current_pulse <= UINT32_MAX) {
+            /* 组内两轴目标相同，到位后再次强制同值 */
+            Calib_SetGroupPulse(hw, axis->current_pulse);
             cc->current_pulse = (uint32_t)axis->current_pulse;
             cc->calib_flags |= CALIB_FLAG_CURRENT_VALID;
             Calib_SaveParams(hw);
-            cc->stage = CALIB_IDLE;
+            for (uint8_t i = 0; i < Calib_GroupSize(hw); i++) {
+                g_calib[Calib_GroupAxisAt(hw, i) - 1U].stage = CALIB_IDLE;
+            }
             g_calib_active = 0;
             printf("Axis %d moved to end position\r\n", hw);
         } else {
@@ -774,31 +942,37 @@ static void Alg_ProcessCalib(void)
         Calib_ProcessRamp(hw);
 
         if (cc->stage == CALIB_HOME && Calib_OriginActive(hw)) {
-            Alg_StopAxis(alg);
-            axis->current_pulse = 0;
+            /* 原点 = 开门位：两轴同时停，坐标清零（同值） */
+            Calib_DriveStop(hw);
+            Calib_SetGroupPulse(hw, 0);
             cc->origin_pulse = 0;
             cc->current_pulse = 0;
-            cc->home_state = AXIS_HOME_HOMED;   /* 回零状态：已回零 */
+            Calib_SetGroupHomeState(hw, AXIS_HOME_HOMED);   /* 回零状态：已回零 */
             cc->calib_flags |= CALIB_FLAG_CURRENT_VALID;
             Calib_SaveParams(hw);
-            cc->stage = CALIB_IDLE;
+            for (uint8_t i = 0; i < Calib_GroupSize(hw); i++) {
+                g_calib[Calib_GroupAxisAt(hw, i) - 1U].stage = CALIB_IDLE;
+            }
             g_calib_active = 0;
             printf("Axis %d origin found, position cleared and saved\r\n", hw);
             return;
         }
 
         if (cc->stage == CALIB_SEARCH_END && Calib_EndActive(hw)) {
-            Alg_StopAxis(alg);
-            if (axis->current_pulse < 0 || axis->current_pulse > UINT32_MAX) {
+            /* 两侧任一触发即停两轴；取“按方向先到者”的坐标并强制两轴同值 */
+            int64_t pos = Calib_StopGroupAlign(hw, axis->direction);
+            if (pos < 0 || pos > (int64_t)UINT32_MAX) {
                 Calib_Finish(hw, false);
                 printf("Axis %d end pulse out of uint32 range\r\n", hw);
                 return;
             }
-            cc->end_pulse = (uint32_t)axis->current_pulse;
+            cc->end_pulse = (uint32_t)pos;
             cc->current_pulse = cc->end_pulse;
             cc->calib_flags |= CALIB_FLAG_END_VALID | CALIB_FLAG_CURRENT_VALID;
             Calib_SaveParams(hw);
-            cc->stage = CALIB_IDLE;
+            for (uint8_t i = 0; i < Calib_GroupSize(hw); i++) {
+                g_calib[Calib_GroupAxisAt(hw, i) - 1U].stage = CALIB_IDLE;
+            }
             g_calib_active = 0;
             printf("Axis %d end found, position %lu pulses saved\r\n",
                    hw, (unsigned long)cc->end_pulse);
@@ -810,62 +984,47 @@ static void Alg_ProcessCalib(void)
     if (axis->state == ALG_STATE_CALIB_TO_ORIGIN) {
         Calib_ProcessRamp(hw);
         if (Calib_OriginActive(hw)) {
-            Alg_StopAxis(alg);
-            axis->current_pulse = 0;
+            Calib_DriveStop(hw);
+            Calib_SetGroupPulse(hw, 0);
             cc->current_pulse = 0;
-            cc->home_state = AXIS_HOME_HOMED;   /* 回零状态：已回零 */
+            Calib_SetGroupHomeState(hw, AXIS_HOME_HOMED);   /* 回零状态：已回零 */
             cc->calib_flags |= CALIB_FLAG_CURRENT_VALID;
             Calib_SaveParams(hw);
-            axis->state = ALG_STATE_IDLE;
+            Calib_SetGroupState(hw, ALG_STATE_IDLE);
             /* 下一次10ms周期才启动第二段，保证先停稳、清零，再从最小速度加速 */
             if (cc->stage == CALIB_RETURN_ORIGIN_FOR_END) {
                 cc->stage = CALIB_SEARCH_END;
                 Calib_StartSearch(hw, true, cc->end_speed, cc->end_accel);
-                axis->state = ALG_STATE_CALIB_END_SEARCH;
+                Calib_SetGroupState(hw, ALG_STATE_CALIB_END_SEARCH);
                 printf("Axis %d origin confirmed, end search started\r\n", hw);
             } else if (cc->stage == CALIB_RETURN_ORIGIN_FOR_MOVE) {
                 cc->stage = CALIB_MOVE_END;
                 Calib_StartPositionMove(hw, (int64_t)cc->end_pulse, cc->end_speed, cc->end_accel);
-                axis->state = ALG_STATE_CALIB_TO_END;
+                Calib_SetGroupState(hw, ALG_STATE_CALIB_TO_END);
                 printf("Axis %d origin confirmed, move to end started\r\n", hw);
             }
             return;
         }
     }
 
-    /* 运动到末端段 */
+    /* 运动到末端段（组内所有轴同步推进加速/减速/接近判定） */
     if (axis->state == ALG_STATE_CALIB_TO_END) {
-        /* 加速段（Calib_ProcessRamp 仅处理加速） */
         Calib_ProcessRamp(hw);
-
-        /* 减速推进：已转 DECELERATING 时每周期走减速斜坡 */
-        if (axis->state == ALG_STATE_DECELERATING) {
-            Alg_ProcessRamp(alg);
-        }
-
-        /* 匀速接近目标：剩余距离 <= 刹车距离 → 转减速，避免高速硬停（撞击/噪声） */
-        if (axis->state == ALG_STATE_CALIB_TO_END && axis->current_pps > 0) {
-            int64_t remain = axis->target_pulse - axis->current_pulse;
-            if (remain < 0) remain = -remain;
-            uint32_t brake_pulses = (axis->current_pps * axis->current_pps) / (2 * axis->deceleration)
-                                  + (axis->current_pps * 2);
-            if (remain > 0 && (uint64_t)remain <= (uint64_t)brake_pulses) {
-                axis->target_pps = 0;
-                axis->ramp_start_speed = axis->current_pps;
-                axis->ramp_start_time = HAL_GetTick();
-                axis->ramp_time = (axis->ramp_start_speed * 1000) / axis->deceleration;
-                if (axis->ramp_time < 5) axis->ramp_time = 5;
-                axis->state = ALG_STATE_DECELERATING;
-            }
+        Calib_ProcessDecel(hw);
+        for (uint8_t i = 0; i < Calib_GroupSize(hw); i++) {
+            Calib_ApproachEnd((uint8_t)(Calib_GroupAxisAt(hw, i) - 1U));
         }
 
         /* 减速到位（Alg_ProcessRamp 减速到 0 → IDLE）→ 完成 */
         if (axis->state == ALG_STATE_IDLE) {
             if (axis->current_pulse >= 0 && axis->current_pulse <= UINT32_MAX) {
+                Calib_SetGroupPulse(hw, axis->current_pulse);
                 cc->current_pulse = (uint32_t)axis->current_pulse;
                 cc->calib_flags |= CALIB_FLAG_CURRENT_VALID;
                 Calib_SaveParams(hw);
-                cc->stage = CALIB_IDLE;
+                for (uint8_t i = 0; i < Calib_GroupSize(hw); i++) {
+                    g_calib[Calib_GroupAxisAt(hw, i) - 1U].stage = CALIB_IDLE;
+                }
                 g_calib_active = 0;
                 printf("Axis %d moved to end position\r\n", hw);
             } else {
@@ -881,24 +1040,45 @@ void Alg_SetM1HomeDirection(bool dir)
     printf("M1 home direction set to %s\r\n", dir ? "FWD" : "BWD");
 }
 
+/* 门轴组归一：并联门机构（M2/M3 各带丝杆驱动同一机构）必须成对标定，
+ * calib_* 传入轴 3 时一律归到控制轴 2 */
+static uint8_t Calib_NormalizeHw(uint8_t hw)
+{
+    if (hw == 3U) {
+        printf("Door group: M2/M3 are parallel-driven, calibrate as a group (use axis 2)\r\n");
+        return 2U;
+    }
+    return hw;
+}
+
+/* 组内任一轴不空闲或报警 → 不允许启动（避免只驱动一个轴造成较劲） */
+static bool Calib_GroupBusyOrAlarm(uint8_t hw)
+{
+    for (uint8_t i = 0; i < Calib_GroupSize(hw); i++) {
+        uint8_t alg = (uint8_t)(Calib_GroupAxisAt(hw, i) - 1U);
+        if (motionAlg.axis[alg].state != ALG_STATE_IDLE || motionAlg.axis[alg].alarm) return true;
+    }
+    return false;
+}
+
 void Alg_CalibHome(uint8_t hw)
 {
-    uint8_t alg = hw - 1;
-    AxisAlg_t *axis = &motionAlg.axis[alg];
-    CalibCtx_t *cc = &g_calib[alg];
+    hw = Calib_NormalizeHw(hw);
+    CalibCtx_t *cc = &g_calib[hw - 1U];
 
-    if (g_calib_active != 0 || axis->state != ALG_STATE_IDLE || axis->alarm) {
+    if (g_calib_active != 0 || Calib_GroupBusyOrAlarm(hw)) {
         printf("Axis %d home busy or alarm\r\n", hw);
         return;
     }
     cc->stage = CALIB_HOME;
     g_calib_active = hw;
     if (Calib_OriginActive(hw)) {
-        Alg_StopAxis(alg);
-        axis->current_pulse = 0;
+        /* 已在开门位：两轴停止、坐标清零（同值） */
+        Calib_DriveStop(hw);
+        Calib_SetGroupPulse(hw, 0);
         cc->origin_pulse = 0;
         cc->current_pulse = 0;
-        cc->home_state = AXIS_HOME_HOMED;   /* 回零状态：已回零 */
+        Calib_SetGroupHomeState(hw, AXIS_HOME_HOMED);   /* 回零状态：已回零 */
         cc->calib_flags |= CALIB_FLAG_CURRENT_VALID;
         Calib_SaveParams(hw);
         cc->stage = CALIB_IDLE;
@@ -906,30 +1086,33 @@ void Alg_CalibHome(uint8_t hw)
         printf("Axis %d origin already active, position cleared\r\n", hw);
         return;
     }
-    cc->home_state = AXIS_HOME_HOMING;   /* 回零状态：回零中 */
+    Calib_SetGroupHomeState(hw, AXIS_HOME_HOMING);   /* 回零状态：回零中 */
     Calib_StartSearch(hw, Calib_HomeSearchDir(hw), cc->home_speed, cc->home_accel);
-    axis->state = ALG_STATE_CALIB_HOME;
+    Calib_SetGroupState(hw, ALG_STATE_CALIB_HOME);
     printf("Axis %d origin search started: speed=%lu accel=%lu\r\n",
            hw, (unsigned long)cc->home_speed, (unsigned long)cc->home_accel);
 }
 
 void Alg_CalibCalibrateEnd(uint8_t hw)
 {
-    uint8_t alg = hw - 1;
-    AxisAlg_t *axis = &motionAlg.axis[alg];
-    CalibCtx_t *cc = &g_calib[alg];
+    hw = Calib_NormalizeHw(hw);
+    AxisAlg_t *axis = &motionAlg.axis[hw - 1U];
+    CalibCtx_t *cc = &g_calib[hw - 1U];
 
-    if (g_calib_active != 0 || axis->state != ALG_STATE_IDLE || axis->alarm) {
+    if (g_calib_active != 0 || Calib_GroupBusyOrAlarm(hw)) {
         printf("Axis %d end calibration busy or alarm\r\n", hw);
         return;
     }
     if (Calib_EndActive(hw)) {
-        if (axis->current_pulse < 0 || axis->current_pulse > UINT32_MAX) {
+        /* 已在夹紧位：两轴停并强制同值 */
+        int64_t pos = axis->current_pulse;
+        if (pos < 0 || pos > (int64_t)UINT32_MAX) {
             printf("Axis %d current end pulse out of uint32 range\r\n", hw);
             return;
         }
-        Alg_StopAxis(alg);
-        cc->end_pulse = (uint32_t)axis->current_pulse;
+        Calib_DriveStop(hw);
+        Calib_SetGroupPulse(hw, pos);
+        cc->end_pulse = (uint32_t)pos;
         cc->current_pulse = cc->end_pulse;
         cc->calib_flags |= CALIB_FLAG_END_VALID | CALIB_FLAG_CURRENT_VALID;
         Calib_SaveParams(hw);
@@ -940,24 +1123,23 @@ void Alg_CalibCalibrateEnd(uint8_t hw)
     cc->stage = CALIB_RETURN_ORIGIN_FOR_END;
     g_calib_active = hw;
     if (Calib_OriginActive(hw)) {
-        Alg_StopAxis(alg);
-        axis->current_pulse = 0;
+        Calib_DriveStop(hw);
+        Calib_SetGroupPulse(hw, 0);
         cc->current_pulse = 0;
-        axis->state = ALG_STATE_IDLE;
+        Calib_SetGroupState(hw, ALG_STATE_IDLE);
         return;
     }
     Calib_StartSearch(hw, Calib_HomeSearchDir(hw), cc->home_speed, cc->home_accel);
-    axis->state = ALG_STATE_CALIB_TO_ORIGIN;
+    Calib_SetGroupState(hw, ALG_STATE_CALIB_TO_ORIGIN);
     printf("Axis %d end calibration: returning to origin\r\n", hw);
 }
 
 void Alg_CalibMoveToEnd(uint8_t hw)
 {
-    uint8_t alg = hw - 1;
-    AxisAlg_t *axis = &motionAlg.axis[alg];
-    CalibCtx_t *cc = &g_calib[alg];
+    hw = Calib_NormalizeHw(hw);
+    CalibCtx_t *cc = &g_calib[hw - 1U];
 
-    if (g_calib_active != 0 || axis->state != ALG_STATE_IDLE || axis->alarm) {
+    if (g_calib_active != 0 || Calib_GroupBusyOrAlarm(hw)) {
         printf("Axis %d move-to-end busy or alarm\r\n", hw);
         return;
     }
@@ -968,29 +1150,32 @@ void Alg_CalibMoveToEnd(uint8_t hw)
     cc->stage = CALIB_RETURN_ORIGIN_FOR_MOVE;
     g_calib_active = hw;
     if (Calib_OriginActive(hw)) {
-        Alg_StopAxis(alg);
-        axis->current_pulse = 0;
-        axis->state = ALG_STATE_IDLE;
+        Calib_DriveStop(hw);
+        Calib_SetGroupPulse(hw, 0);
+        Calib_SetGroupState(hw, ALG_STATE_IDLE);
         return;
     }
     Calib_StartSearch(hw, Calib_HomeSearchDir(hw), cc->home_speed, cc->home_accel);
-    axis->state = ALG_STATE_CALIB_TO_ORIGIN;
+    Calib_SetGroupState(hw, ALG_STATE_CALIB_TO_ORIGIN);
     printf("Axis %d move-to-end: returning to origin\r\n", hw);
 }
 
 void Alg_CalibSavePosition(uint8_t hw)
 {
-    uint8_t alg = hw - 1;
-    CalibCtx_t *cc = &g_calib[alg];
-    if (cc->stage != CALIB_IDLE || motionAlg.axis[alg].state != ALG_STATE_IDLE) {
+    hw = Calib_NormalizeHw(hw);
+    CalibCtx_t *cc = &g_calib[hw - 1U];
+
+    if (cc->stage != CALIB_IDLE || Calib_GroupBusyOrAlarm(hw)) {
         printf("Axis %d is moving, cannot save position\r\n", hw);
         return;
     }
-    if (motionAlg.axis[alg].current_pulse < 0) {
+    int64_t pos = motionAlg.axis[hw - 1U].current_pulse;
+    if (pos < 0) {
         printf("Axis %d position is negative, cannot save as uint32\r\n", hw);
         return;
     }
-    cc->current_pulse = (uint32_t)motionAlg.axis[alg].current_pulse;
+    Calib_SetGroupPulse(hw, pos);          /* 两轴坐标强制同值 */
+    cc->current_pulse = (uint32_t)pos;
     cc->calib_flags |= CALIB_FLAG_CURRENT_VALID;
     Calib_SaveParams(hw);
     printf("Axis %d current position saved: %lu pulses\r\n",
@@ -999,19 +1184,26 @@ void Alg_CalibSavePosition(uint8_t hw)
 
 void Alg_CalibSetParam(uint8_t hw, bool is_home, uint16_t speed, uint16_t acceleration)
 {
-    uint8_t alg = hw - 1;
-    CalibCtx_t *cc = &g_calib[alg];
-    if (is_home) {
-        cc->home_speed = speed;
-        cc->home_accel = acceleration;
-    } else {
-        cc->end_speed = speed;
-        cc->end_accel = acceleration;
+    hw = Calib_NormalizeHw(hw);
+    uint32_t value;
+
+    /* 速度/加速度参数成对写入，保证两轴速度曲线一致 */
+    for (uint8_t i = 0; i < Calib_GroupSize(hw); i++) {
+        uint8_t h = Calib_GroupAxisAt(hw, i);
+        CalibCtx_t *cc = &g_calib[h - 1U];
+
+        if (is_home) {
+            cc->home_speed = speed;
+            cc->home_accel = acceleration;
+        } else {
+            cc->end_speed = speed;
+            cc->end_accel = acceleration;
+        }
+        value = speed;
+        ParamStorage_Write(Calib_ParamId(h, is_home ? 0 : 2), &value, sizeof(value));
+        value = acceleration;
+        ParamStorage_Write(Calib_ParamId(h, is_home ? 1 : 3), &value, sizeof(value));
     }
-    uint32_t value = speed;
-    ParamStorage_Write(Calib_ParamId(hw, is_home ? 0 : 2), &value, sizeof(value));
-    value = acceleration;
-    ParamStorage_Write(Calib_ParamId(hw, is_home ? 1 : 3), &value, sizeof(value));
 }
 
 /**
@@ -1036,26 +1228,40 @@ void Alg_CalibReloadParams(uint8_t hw_axis)
 
 void Alg_CalibPrintParams(uint8_t hw)
 {
-    uint8_t alg = hw - 1;
-    CalibCtx_t *cc = &g_calib[alg];
-    const char* hs = (cc->home_state == AXIS_HOME_HOMED) ? "HOMED" :
-                     (cc->home_state == AXIS_HOME_HOMING) ? "HOMING" :
-                     (cc->home_state == AXIS_HOME_FAILED) ? "FAILED" : "UNKNOWN";
-    printf("=== Axis %d Saved Parameters ===\r\n", hw);
-    printf("Home state: %s\r\n", hs);
-    printf("Home: speed=%lu PPS, accel=%lu PPS/s\r\n",
-           (unsigned long)cc->home_speed, (unsigned long)cc->home_accel);
-    printf("End: speed=%lu PPS, accel=%lu PPS/s\r\n",
-           (unsigned long)cc->end_speed, (unsigned long)cc->end_accel);
-    printf("Origin: %lu pulses\r\n", (unsigned long)cc->origin_pulse);
-    printf("End position: %lu pulses\r\n", (unsigned long)cc->end_pulse);
-    printf("Current position: %lu pulses\r\n", (unsigned long)cc->current_pulse);
-    printf("Flags: 0x%08lX [end=%s, current=%s]\r\n",
-           (unsigned long)cc->calib_flags,
-           (cc->calib_flags & CALIB_FLAG_END_VALID) ? "VALID" : "INVALID",
-           (cc->calib_flags & CALIB_FLAG_CURRENT_VALID) ? "VALID" : "INVALID");
-    printf("Runtime position: %ld pulses\r\n", (long)motionAlg.axis[alg].current_pulse);
-    printf("===========================\r\n");
+    hw = Calib_NormalizeHw(hw);
+
+    for (uint8_t i = 0; i < Calib_GroupSize(hw); i++) {
+        uint8_t h = Calib_GroupAxisAt(hw, i);
+        uint8_t alg = (uint8_t)(h - 1U);
+        CalibCtx_t *cc = &g_calib[alg];
+        const char* hs = (cc->home_state == AXIS_HOME_HOMED) ? "HOMED" :
+                         (cc->home_state == AXIS_HOME_HOMING) ? "HOMING" :
+                         (cc->home_state == AXIS_HOME_FAILED) ? "FAILED" : "UNKNOWN";
+        printf("=== Axis %d Saved Parameters ===\r\n", h);
+        printf("Home state: %s\r\n", hs);
+        printf("Home: speed=%lu PPS, accel=%lu PPS/s\r\n",
+               (unsigned long)cc->home_speed, (unsigned long)cc->home_accel);
+        printf("End: speed=%lu PPS, accel=%lu PPS/s\r\n",
+               (unsigned long)cc->end_speed, (unsigned long)cc->end_accel);
+        printf("Origin: %lu pulses\r\n", (unsigned long)cc->origin_pulse);
+        printf("End position: %lu pulses\r\n", (unsigned long)cc->end_pulse);
+        printf("Current position: %lu pulses\r\n", (unsigned long)cc->current_pulse);
+        printf("Flags: 0x%08lX [end=%s, current=%s]\r\n",
+               (unsigned long)cc->calib_flags,
+               (cc->calib_flags & CALIB_FLAG_END_VALID) ? "VALID" : "INVALID",
+               (cc->calib_flags & CALIB_FLAG_CURRENT_VALID) ? "VALID" : "INVALID");
+        printf("Runtime position: %ld pulses\r\n", (long)motionAlg.axis[alg].current_pulse);
+        printf("===========================\r\n");
+    }
+
+    if (Calib_GroupSize(hw) > 1U) {
+        printf("Door group: M2=%ld M3=%ld (diff=%ld pulse), flags M2=0x%08lX M3=0x%08lX\r\n",
+               (long)motionAlg.axis[1].current_pulse,
+               (long)motionAlg.axis[2].current_pulse,
+               (long)(motionAlg.axis[2].current_pulse - motionAlg.axis[1].current_pulse),
+               (unsigned long)g_calib[1].calib_flags,
+               (unsigned long)g_calib[2].calib_flags);
+    }
 }
 
 bool Alg_CalibIsBusy(void)
