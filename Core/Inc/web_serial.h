@@ -70,11 +70,19 @@ void WebSerial_Send(const char* data, uint16_t len);
 void WebSerial_OnTxDone(void);
 
 /**
- * @brief USART2 接收字节回调（行缓存，\n/\r 结尾整行交给命令处理）
+ * @brief USART2 接收字节回调（中断上下文，仅作字节缓存，极短）
  * @param ch 收到的字节
- * @note  由 HAL_UART_RxCpltCallback 的 USART2 分支调用
+ * @note  由 HAL_UART_RxCpltCallback 的 USART2 分支调用；
+ *        命令解析与执行在主循环的 WebSerial_ProcessRx() 中完成
  */
 void WebSerial_OnRxByte(uint8_t ch);
+
+/**
+ * @brief 处理网页上行命令（主循环周期调用）
+ * @note  从接收环形缓冲取出完整行（\n/\r 结尾）交给命令处理器；
+ *        必须在主循环调用，切勿放入中断（命令含 Flash 擦写）
+ */
+void WebSerial_ProcessRx(void);
 
 /**
  * @brief 日志镜像钩子（由 log_system 的 Log_Output 调用，弱函数强实现）

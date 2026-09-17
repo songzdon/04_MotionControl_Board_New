@@ -80,26 +80,54 @@ void WebSerial_OnTxDone(void)
     }
 }
 
-/* ==================== 上行命令接收（USART2 → 文本命令） ==================== */
+/* ==================== 上行命令接收（USART2 → 文本命令） ====================
+ * 重要：WebSerial_OnRxByte() 运行在 UART 中断上下文，只做「字节入环形缓冲」
+ *      这一件极短的事；命令的解析与执行（含 Flash 擦写、printf）统一由主循环
+ *      调用 WebSerial_ProcessRx() 完成。
+ *      若在中断里直接执行命令，Flash 擦写(数 ms~数十 ms)期间到达的后续字节
+ *      会造成 USART2 溢出(ORE)，而 HAL 将 ORE 视为"阻塞错误"会中止接收且
+ *      不再自动重启，导致网页上行命令永久失效。
+ */
+#define WS_RX_RING_SIZE  512
+static volatile uint8_t  ws_rx_ring[WS_RX_RING_SIZE];
+static volatile uint16_t ws_rx_r_head = 0;   /* 中断写 */
+static volatile uint16_t ws_rx_r_tail = 0;   /* 主循环读 */
+
 #define WS_RX_LINE_MAX   128
 static char     ws_rx_line[WS_RX_LINE_MAX];
 static uint16_t ws_rx_len = 0;
 
+/* 中断上下文调用：仅缓存字节 */
 void WebSerial_OnRxByte(uint8_t ch)
 {
-    /* 换行结尾：整行交给命令处理器（与 Shell 相同） */
-    if (ch == '\n' || ch == '\r') {
-        if (ws_rx_len > 0) {
-            ws_rx_line[ws_rx_len] = '\0';
-            ProcessSystemCommand(ws_rx_line);
-            ws_rx_len = 0;
-        }
-        return;
+    uint16_t next = (uint16_t)((ws_rx_r_head + 1) % WS_RX_RING_SIZE);
+    if (next == ws_rx_r_tail) {
+        return;   /* 环形缓冲满：丢弃（主循环未及时处理） */
     }
-    if (ws_rx_len < (WS_RX_LINE_MAX - 1)) {
-        ws_rx_line[ws_rx_len++] = (char)ch;
-    } else {
-        ws_rx_len = 0;   /* 超长行丢弃 */
+    ws_rx_ring[ws_rx_r_head] = ch;
+    ws_rx_r_head = next;
+}
+
+/* 主循环调用：取出完整行并交给命令处理器（与 Shell 相同） */
+void WebSerial_ProcessRx(void)
+{
+    while (ws_rx_r_tail != ws_rx_r_head) {
+        uint8_t ch = ws_rx_ring[ws_rx_r_tail];
+        ws_rx_r_tail = (uint16_t)((ws_rx_r_tail + 1) % WS_RX_RING_SIZE);
+
+        if (ch == '\n' || ch == '\r') {
+            if (ws_rx_len > 0) {
+                ws_rx_line[ws_rx_len] = '\0';
+                ProcessSystemCommand(ws_rx_line);
+                ws_rx_len = 0;
+            }
+            continue;
+        }
+        if (ws_rx_len < (WS_RX_LINE_MAX - 1)) {
+            ws_rx_line[ws_rx_len++] = (char)ch;
+        } else {
+            ws_rx_len = 0;   /* 超长行丢弃 */
+        }
     }
 }
 

@@ -153,6 +153,7 @@ int main(void)
 #if SYS_DEBUG_ENABLE
     KEY_Process();              // 按键扫描
     SafetyLight_Update();       // 独立红黄绿安全灯与蜂鸣器
+    WebSerial_ProcessRx();      // 网页上位机命令处理
 #else
     KEY_Process();              // 按键扫描
     Alg_MotionTask();           // 运动算法更新
@@ -162,6 +163,7 @@ int main(void)
     LED_Update();
     SafetyLight_Update();
     ProcessSystemCommands();    // 串口命令处理
+    WebSerial_ProcessRx();      // 网页上位机命令处理（USART2，主循环上下文）
     CAN_ProcessIncomingMessages(); // CAN消息处理
     DroneDoorFSM_Process();     // 状态机主循环
     CenterFSM_Process();        // 归中状态机（回零/四段归中/演示）

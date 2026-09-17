@@ -339,5 +339,27 @@ void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
     }
 }
 
+/**
+ * @brief  串口错误回调：清溢出标志并重新武装接收中断
+ * @note   HAL 把 ORE(溢出) 视为"阻塞错误"：会 UART_EndRxTransfer() 中止接收并
+ *         清除 RXNEIE，且不再自动重启。若不在此处重新 HAL_UART_Receive_IT，
+ *         一次溢出就会导致该串口永久收不到数据（网页命令全部失效）。
+ */
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
+{
+    if(huart->Instance == USART1)
+    {
+        __HAL_UART_CLEAR_OREFLAG(huart);
+        huart->ErrorCode = HAL_UART_ERROR_NONE;
+        HAL_UART_Receive_IT(&huart1, &aRxBuffer[0], 1);
+    }
+    else if(huart->Instance == USART2)
+    {
+        __HAL_UART_CLEAR_OREFLAG(huart);
+        huart->ErrorCode = HAL_UART_ERROR_NONE;
+        HAL_UART_Receive_IT(&huart2, &aRxBuffer2[0], 1);
+    }
+}
+
 /* USER CODE END 1 */
 
