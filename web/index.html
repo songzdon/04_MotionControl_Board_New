@@ -331,6 +331,8 @@ main { max-width: 1240px; margin: 72px auto 0; padding: 16px; }
         <button id="btnHome" onclick="send('home')">归中指令</button>
         <button id="btnHomeAck" onclick="send('home_ack')">归中确认</button>
         <button id="btnTakeoffAck" onclick="send('takeoff_ack')">起飞确认</button>
+        <button id="btnFlowDemo" title="无传感器模拟 LANDING：归中用虚拟传感器，门轴真实动作" onclick="send('flow_demo')">演示·降落流程</button>
+        <button id="btnCenterDemo" title="单独跑归中，用虚拟传感器" onclick="send('center_demo')">演示·归中</button>
         <button id="btnDebug" onclick="send('debug')">进入调试</button>
         <button id="btnExitDebug" onclick="send('exit_debug')">退出调试</button>
         <button id="btnGetParams" onclick="send('list_params')">读取参数</button>
@@ -397,7 +399,7 @@ main { max-width: 1240px; margin: 72px auto 0; padding: 16px; }
         <input id="cmdInput" placeholder="输入命令，如 status / motor 1 3000 10 1000" onkeydown="cmdKeydown(event)">
         <button onclick="sendCmd()">发送</button>
       </div>
-      <div class="hint">支持全部串口 Shell 命令：open/close/center/stop/clear_fault/home/home_ack/takeoff_ack/debug/exit_debug/status/log/calib_*/param_get/param_set/param_reset/motor/move/rel · ↑↓ 查看历史</div>
+      <div class="hint">支持全部串口 Shell 命令：open/close/center/stop/clear_fault/home/home_ack/takeoff_ack/flow_demo/center_demo/debug/exit_debug/status/log/calib_*/param_get/param_set/param_reset/motor/move/rel · ↑↓ 查看历史</div>
     </div>
   </div>
 </main>
@@ -771,6 +773,9 @@ function updateButtons(o) {
   setEnabled('btnHome', inStates(ST.DOOR_OPEN_WAIT, ST.HOME_FAILED_WAIT, ST.FAULT) && !estop);
   setEnabled('btnHomeAck', inStates(ST.HOME_ACK_WAIT));
   setEnabled('btnTakeoffAck', inStates(ST.DOOR_OPEN_WAIT));
+  /* 无传感器演示：flow_demo 仅 IDLE；center_demo 允许 IDLE/DEBUG（与固件命令表一致） */
+  setEnabled('btnFlowDemo',   inStates(ST.IDLE) && !estop);
+  setEnabled('btnCenterDemo', inStates(ST.IDLE, ST.DEBUG) && !estop);
   setEnabled('btnDebug', inStates(ST.IDLE));
   setEnabled('btnExitDebug', inStates(ST.DEBUG));
   const calibOk = inStates(ST.IDLE, ST.DEBUG, ST.FAULT);
