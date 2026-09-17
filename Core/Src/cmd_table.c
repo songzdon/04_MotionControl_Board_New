@@ -496,6 +496,11 @@ static void cmd_param_set(int argc, char **argv)
         printf("Parameter 0x%04X %-20s set OK\r\n", id, p.param_name);
         /* 归中参数被修改时立即重载，使新值马上生效（无需重启） */
         CenterFSM_ReloadParams();
+        /* 三轴标定参数（0x001E~0x0035）只写 Flash 不会刷新算法 RAM 缓存，
+         * 会导致 calib_params 显示与实际运行仍是旧值，故此处同步重载 */
+        if (id >= PARAM_ID_M1_HOME_SPEED && id <= PARAM_ID_M3_CALIB_FLAGS) {
+            Alg_CalibReloadParams(0);
+        }
     } else {
         printf("Parameter set failed: %d\r\n", (int)r);
     }
@@ -507,8 +512,9 @@ static void cmd_param_reset(int argc, char **argv)
     StorageResult_t r = ParamStorage_ResetToDefaults();
     if (r == STORAGE_OK) {
         printf("Parameters reset to defaults OK\r\n");
-        /* 恢复默认后同步重载归中参数（含清空 Home_Valid） */
+        /* 恢复默认后同步重载归中参数（含清空 Home_Valid）与三轴标定参数 */
         CenterFSM_ReloadParams();
+        Alg_CalibReloadParams(0);
     } else {
         printf("Parameter reset failed: %d\r\n", (int)r);
     }

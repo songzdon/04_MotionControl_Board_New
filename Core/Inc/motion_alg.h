@@ -198,6 +198,14 @@ void Alg_CalibSavePosition(uint8_t hw_axis);
 void Alg_CalibSetParam(uint8_t hw_axis, bool is_home, uint16_t speed, uint16_t acceleration);
 
 /**
+ * @brief  从 Flash 重新加载标定参数到 RAM（立即生效，无需重启）
+ * @param  hw_axis 0=全部轴；1~3=指定轴
+ * @note   供 param_set 直接改写 Flash 后调用：只刷新标定数据（速度/加速度/坐标/标志），
+ *         不改动 home_state（回零状态）与运行位置基准
+ */
+void Alg_CalibReloadParams(uint8_t hw_axis);
+
+/**
  * @brief  打印指定轴标定参数与位置
  */
 void Alg_CalibPrintParams(uint8_t hw_axis);

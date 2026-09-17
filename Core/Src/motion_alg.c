@@ -153,6 +153,8 @@ static bool Calib_EndActive(uint8_t hw);
 static bool Calib_HomeSearchDir(uint8_t hw);
 /* 标定参数 ID 映射（field: 0=home_speed,1=home_accel,2=end_speed,3=end_accel,4=origin,5=end,6=current,7=flags） */
 static uint16_t Calib_ParamId(uint8_t hw, uint8_t field);
+/* 从 Flash 读取单轴 8 项标定数据到 RAM（sync_runtime_pos: 上电初始化时同时恢复运行位置） */
+static void Calib_LoadAxisParams(uint8_t hw, bool sync_runtime_pos);
 
 /* USER CODE END PFP */
 
@@ -179,31 +181,13 @@ void Alg_MotionInit(void)
         motionAlg.sync_active_mask[i] = false;
     }
 
-    uint32_t value;
     /* 加载三轴标定参数（M1/M2/M3）：速度范围200~50000，加速度范围100~5000
      * 注意：home_state 为 RAM 状态，上电统一为 UNKNOWN（开环断电位置丢失，需重新回零），
      * 不从 Flash 恢复 ORIGIN_VALID；calib_flags 的 END/CURRENT 有效性仍保留用于标定数据 */
     for (uint8_t hw = 1; hw <= 3; hw++) {
         uint8_t alg = hw - 1;
         g_calib[alg].home_state = AXIS_HOME_UNKNOWN;
-        if (ParamStorage_Read(Calib_ParamId(hw, 0), &value, sizeof(value)) == STORAGE_OK && value >= 200 && value <= 50000)
-            g_calib[alg].home_speed = value;
-        if (ParamStorage_Read(Calib_ParamId(hw, 1), &value, sizeof(value)) == STORAGE_OK && value >= 100 && value <= 5000)
-            g_calib[alg].home_accel = value;
-        if (ParamStorage_Read(Calib_ParamId(hw, 2), &value, sizeof(value)) == STORAGE_OK && value >= 200 && value <= 50000)
-            g_calib[alg].end_speed = value;
-        if (ParamStorage_Read(Calib_ParamId(hw, 3), &value, sizeof(value)) == STORAGE_OK && value >= 100 && value <= 5000)
-            g_calib[alg].end_accel = value;
-        if (ParamStorage_Read(Calib_ParamId(hw, 4), &value, sizeof(value)) == STORAGE_OK)
-            g_calib[alg].origin_pulse = value;
-        if (ParamStorage_Read(Calib_ParamId(hw, 5), &value, sizeof(value)) == STORAGE_OK)
-            g_calib[alg].end_pulse = value;
-        if (ParamStorage_Read(Calib_ParamId(hw, 6), &value, sizeof(value)) == STORAGE_OK) {
-            g_calib[alg].current_pulse = value;
-            motionAlg.axis[alg].current_pulse = (int64_t)value;
-        }
-        if (ParamStorage_Read(Calib_ParamId(hw, 7), &value, sizeof(value)) == STORAGE_OK)
-            g_calib[alg].calib_flags = value;
+        Calib_LoadAxisParams(hw, true);   /* 上电：同时恢复运行位置基准 */
     }
     
     motionAlg.home_search_target = 0;
@@ -549,6 +533,43 @@ static uint16_t Calib_ParamId(uint8_t hw, uint8_t field)
     };
     if (hw < 1 || hw > 3 || field > 7) return 0;
     return ids[hw - 1][field];
+}
+
+/* ===================== 标定参数：Flash → RAM 加载 ===================== */
+/**
+ * @brief  从 Flash 读取单轴 8 项标定数据到 RAM
+ * @param  hw 硬件轴号 1-3
+ * @param  sync_runtime_pos true=同时把 current_pulse 恢复为运行位置基准（仅上电初始化用）
+ * @note   只刷新标定数据（速度/加速度/坐标/标志），不改动 home_state（回零状态）。
+ *         用于：① 上电初始化；② param_set 改写标定参数后立即生效（无需重启）。
+ */
+static void Calib_LoadAxisParams(uint8_t hw, bool sync_runtime_pos)
+{
+    if (hw < 1 || hw > 3) return;
+
+    uint8_t alg = hw - 1;
+    uint32_t value;
+
+    if (ParamStorage_Read(Calib_ParamId(hw, 0), &value, sizeof(value)) == STORAGE_OK && value >= 200 && value <= 50000)
+        g_calib[alg].home_speed = value;
+    if (ParamStorage_Read(Calib_ParamId(hw, 1), &value, sizeof(value)) == STORAGE_OK && value >= 100 && value <= 5000)
+        g_calib[alg].home_accel = value;
+    if (ParamStorage_Read(Calib_ParamId(hw, 2), &value, sizeof(value)) == STORAGE_OK && value >= 200 && value <= 50000)
+        g_calib[alg].end_speed = value;
+    if (ParamStorage_Read(Calib_ParamId(hw, 3), &value, sizeof(value)) == STORAGE_OK && value >= 100 && value <= 5000)
+        g_calib[alg].end_accel = value;
+    if (ParamStorage_Read(Calib_ParamId(hw, 4), &value, sizeof(value)) == STORAGE_OK)
+        g_calib[alg].origin_pulse = value;
+    if (ParamStorage_Read(Calib_ParamId(hw, 5), &value, sizeof(value)) == STORAGE_OK)
+        g_calib[alg].end_pulse = value;
+    if (ParamStorage_Read(Calib_ParamId(hw, 6), &value, sizeof(value)) == STORAGE_OK) {
+        g_calib[alg].current_pulse = value;
+        if (sync_runtime_pos) {
+            motionAlg.axis[alg].current_pulse = (int64_t)value;
+        }
+    }
+    if (ParamStorage_Read(Calib_ParamId(hw, 7), &value, sizeof(value)) == STORAGE_OK)
+        g_calib[alg].calib_flags = value;
 }
 
 /* ===================== 标定传感器抽象 ===================== */
@@ -961,6 +982,26 @@ void Alg_CalibSetParam(uint8_t hw, bool is_home, uint16_t speed, uint16_t accele
     ParamStorage_Write(Calib_ParamId(hw, is_home ? 0 : 2), &value, sizeof(value));
     value = acceleration;
     ParamStorage_Write(Calib_ParamId(hw, is_home ? 1 : 3), &value, sizeof(value));
+}
+
+/**
+ * @brief  从 Flash 重新加载标定参数到 RAM（param_set 直接改写 Flash 后同步，立即生效）
+ * @param  hw_axis 0=全部轴；1~3=指定轴
+ * @note   param_set 只写 Flash，若不调用本函数，calib_params 显示与实际运行仍用旧值
+ *         （需重启才生效）；本函数只刷新标定数据，不改动 home_state 与运行位置基准
+ */
+void Alg_CalibReloadParams(uint8_t hw_axis)
+{
+    if (hw_axis == 0) {
+        for (uint8_t hw = 1; hw <= 3; hw++) {
+            Calib_LoadAxisParams(hw, false);
+        }
+        printf("Calib params reloaded from Flash (all axes)\r\n");
+        return;
+    }
+    if (hw_axis > 3) return;
+    Calib_LoadAxisParams(hw_axis, false);
+    printf("Calib params reloaded from Flash (axis %u)\r\n", hw_axis);
 }
 
 void Alg_CalibPrintParams(uint8_t hw)
