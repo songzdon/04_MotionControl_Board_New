@@ -150,29 +150,22 @@ typedef enum {
 #define PARAM_ID_CENTER_PUSH_SPEED  0x001B
 #define PARAM_ID_HOME_SEARCH_SPEED  0x001C
 #define PARAM_ID_CENTER_DIR         0x001D   // 归中推出方向 (0=反向推出, 1=正向推出)
-#define PARAM_ID_M1_HOME_SPEED      0x001E   // M1原点搜索速度
-#define PARAM_ID_M1_HOME_ACCEL      0x001F   // M1原点搜索加速度
-#define PARAM_ID_M1_END_SPEED       0x0020   // M1另一端搜索/运行速度
-#define PARAM_ID_M1_END_ACCEL       0x0021   // M1另一端搜索/运行加速度
+/* 各轴标定结果（每轴 4 项，间隔 8，中间 4 个空号）
+ * 注：标定速度/加速度不再独立保存 —— 标定/回零路径直接复用业务运动参数
+ *     （0x0017 开门速度 / 0x0018 关门速度 / 0x0019 加减速度），
+ *     保证“标定时的机械行为 = 业务时的机械行为”。
+ *     空号 0x001E~0x0021 / 0x0026~0x0029 / 0x002E~0x0031 已废弃，ID 不再复用 */
 #define PARAM_ID_M1_ORIGIN_PULSE    0x0022   // M1原点坐标
 #define PARAM_ID_M1_END_PULSE       0x0023   // M1另一端坐标
 #define PARAM_ID_M1_CURRENT_PULSE   0x0024   // M1保存的当前位置
 #define PARAM_ID_M1_CALIB_FLAGS     0x0025   // M1标定有效标志
 
-/* M2/M3 标定参数（与 M1 同构） */
-#define PARAM_ID_M2_HOME_SPEED      0x0026
-#define PARAM_ID_M2_HOME_ACCEL      0x0027
-#define PARAM_ID_M2_END_SPEED       0x0028
-#define PARAM_ID_M2_END_ACCEL       0x0029
+/* M2/M3 标定结果（与 M1 同构） */
 #define PARAM_ID_M2_ORIGIN_PULSE    0x002A
 #define PARAM_ID_M2_END_PULSE       0x002B
 #define PARAM_ID_M2_CURRENT_PULSE   0x002C
 #define PARAM_ID_M2_CALIB_FLAGS     0x002D
 
-#define PARAM_ID_M3_HOME_SPEED      0x002E
-#define PARAM_ID_M3_HOME_ACCEL      0x002F
-#define PARAM_ID_M3_END_SPEED       0x0030
-#define PARAM_ID_M3_END_ACCEL       0x0031
 #define PARAM_ID_M3_ORIGIN_PULSE    0x0032
 #define PARAM_ID_M3_END_PULSE       0x0033
 #define PARAM_ID_M3_CURRENT_PULSE   0x0034
@@ -212,29 +205,19 @@ typedef enum {
 #define STORAGE_UI_CENTER_PUSH_SPEED    (STORAGE_UI_PARAM_BASE + 40)
 #define STORAGE_UI_HOME_SEARCH_SPEED    (STORAGE_UI_PARAM_BASE + 48)
 #define STORAGE_UI_CENTER_DIR           (STORAGE_UI_PARAM_BASE + 56)
-#define STORAGE_UI_M1_HOME_SPEED        (STORAGE_UI_PARAM_BASE + 64)
-#define STORAGE_UI_M1_HOME_ACCEL        (STORAGE_UI_PARAM_BASE + 72)
-#define STORAGE_UI_M1_END_SPEED         (STORAGE_UI_PARAM_BASE + 80)
-#define STORAGE_UI_M1_END_ACCEL         (STORAGE_UI_PARAM_BASE + 88)
+/* 注：+64/+72/+80/+88（M1 速度/加速度）、+128~+152（M2）、+192~+216（M3）
+ *     已废弃空置，不要再复用，避免旧 Flash 残留值被误读 */
 #define STORAGE_UI_M1_ORIGIN_PULSE      (STORAGE_UI_PARAM_BASE + 96)
 #define STORAGE_UI_M1_END_PULSE         (STORAGE_UI_PARAM_BASE + 104)
 #define STORAGE_UI_M1_CURRENT_PULSE     (STORAGE_UI_PARAM_BASE + 112)
 #define STORAGE_UI_M1_CALIB_FLAGS       (STORAGE_UI_PARAM_BASE + 120)
 
-/* M2/M3 标定参数存储地址 */
-#define STORAGE_UI_M2_HOME_SPEED        (STORAGE_UI_PARAM_BASE + 128)
-#define STORAGE_UI_M2_HOME_ACCEL        (STORAGE_UI_PARAM_BASE + 136)
-#define STORAGE_UI_M2_END_SPEED         (STORAGE_UI_PARAM_BASE + 144)
-#define STORAGE_UI_M2_END_ACCEL         (STORAGE_UI_PARAM_BASE + 152)
+/* M2/M3 标定结果存储地址 */
 #define STORAGE_UI_M2_ORIGIN_PULSE      (STORAGE_UI_PARAM_BASE + 160)
 #define STORAGE_UI_M2_END_PULSE         (STORAGE_UI_PARAM_BASE + 168)
 #define STORAGE_UI_M2_CURRENT_PULSE     (STORAGE_UI_PARAM_BASE + 176)
 #define STORAGE_UI_M2_CALIB_FLAGS       (STORAGE_UI_PARAM_BASE + 184)
 
-#define STORAGE_UI_M3_HOME_SPEED        (STORAGE_UI_PARAM_BASE + 192)
-#define STORAGE_UI_M3_HOME_ACCEL        (STORAGE_UI_PARAM_BASE + 200)
-#define STORAGE_UI_M3_END_SPEED         (STORAGE_UI_PARAM_BASE + 208)
-#define STORAGE_UI_M3_END_ACCEL         (STORAGE_UI_PARAM_BASE + 216)
 #define STORAGE_UI_M3_ORIGIN_PULSE      (STORAGE_UI_PARAM_BASE + 224)
 #define STORAGE_UI_M3_END_PULSE         (STORAGE_UI_PARAM_BASE + 232)
 #define STORAGE_UI_M3_CURRENT_PULSE     (STORAGE_UI_PARAM_BASE + 240)

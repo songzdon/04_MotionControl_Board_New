@@ -150,6 +150,12 @@ void DroneDoorFSM_GetMotionParams(uint16_t *open_speed_pps, uint16_t *close_spee
                                    uint16_t *home_search_speed_pps);
 
 /**
+ * @brief  从 Flash 重新加载业务运动参数并立即生效（供 param_set 直接写 Flash 后调用）
+ * @note   同时把新速度注入标定/回零路径，保证“标定速度 = 业务速度”
+ */
+void DroneDoorFSM_ReloadMotionParams(void);
+
+/**
  * @brief 设置归中推出方向（0=反向推出, 1=正向推出），立即生效并持久化到EEPROM由UI Save调用
  */
 void DroneDoorFSM_SetCenterDirection(uint8_t direction);

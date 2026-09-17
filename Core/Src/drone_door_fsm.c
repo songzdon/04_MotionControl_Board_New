@@ -88,6 +88,12 @@ void DroneDoorFSM_Init(void)
     }
 
     s_facade_initialized = true;
+
+    /* 把业务运动速度注入标定/回零路径，保证“标定时的机械行为 = 业务时的机械行为” */
+    Alg_SetCalibMotionParams(c->user_door_open_speed_pps,
+                             c->user_door_close_speed_pps,
+                             c->user_door_accel_pps_s);
+
     LOG_INI("Drone Door FSM facade initialized");
 }
 
@@ -274,6 +280,32 @@ void DroneDoorFSM_SetMotionParams(uint16_t open_speed_pps, uint16_t close_speed_
            "push=%dpps, home=%dpps\r\n",
            open_speed_pps, close_speed_pps, accel_pps_s,
            center_push_speed_pps, home_search_speed_pps);
+
+    /* 同步到标定/回零路径，保证“标定时的机械行为 = 业务时的机械行为” */
+    Alg_SetCalibMotionParams(c->user_door_open_speed_pps,
+                             c->user_door_close_speed_pps,
+                             c->user_door_accel_pps_s);
+}
+
+/**
+ * @brief  从 Flash 重新加载业务运动参数（开门/关门速度、加减速度）并立即生效
+ * @note   供 param_set 直接改写 Flash 后调用（无需重启）；
+ *         同时把新速度注入标定/回零路径，保证两者一致。
+ */
+void DroneDoorFSM_ReloadMotionParams(void)
+{
+    FSM_Context_t* c = FSM_GetContext();
+    uint16_t val;
+
+    if (ParamStorage_Read(PARAM_ID_DOOR_SPEED,       &val, sizeof(val)) == STORAGE_OK) c->user_door_open_speed_pps  = val;
+    if (ParamStorage_Read(PARAM_ID_DOOR_CLOSE_SPEED, &val, sizeof(val)) == STORAGE_OK) c->user_door_close_speed_pps = val;
+    if (ParamStorage_Read(PARAM_ID_ACCELERATION,     &val, sizeof(val)) == STORAGE_OK) c->user_door_accel_pps_s     = val;
+
+    Alg_SetCalibMotionParams(c->user_door_open_speed_pps,
+                             c->user_door_close_speed_pps,
+                             c->user_door_accel_pps_s);
+    printf("Motion params reloaded: open=%upps, close=%upps, accel=%upps/s\r\n",
+           c->user_door_open_speed_pps, c->user_door_close_speed_pps, c->user_door_accel_pps_s);
 }
 
 void DroneDoorFSM_GetMotionParams(uint16_t *open_speed_pps, uint16_t *close_speed_pps,

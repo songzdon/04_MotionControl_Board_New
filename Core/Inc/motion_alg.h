@@ -195,7 +195,15 @@ void Alg_CalibSavePosition(uint8_t hw_axis);
  * @param  speed 速度 PPS
  * @param  acceleration 加速度 PPS/s
  */
-void Alg_CalibSetParam(uint8_t hw_axis, bool is_home, uint16_t speed, uint16_t acceleration);
+/**
+ * @brief  注入标定/回零路径使用的运动参数（由 drone_door_fsm 调用）
+ * @param  to_origin_pps 往原点(开门位)方向速度 PPS（= 开门速度 0x0017）
+ * @param  to_end_pps    往末端(夹紧位)方向速度 PPS（= 关门速度 0x0018）
+ * @param  accel_pps     加减速度 PPS/s（= 0x0019）
+ * @note   标定不再有独立的速度参数，直接复用业务运动速度，
+ *         保证“标定时的机械行为 = 业务时的机械行为”。
+ */
+void Alg_SetCalibMotionParams(uint16_t to_origin_pps, uint16_t to_end_pps, uint16_t accel_pps);
 
 /**
  * @brief  从 Flash 重新加载标定参数到 RAM（立即生效，无需重启）

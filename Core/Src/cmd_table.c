@@ -296,28 +296,8 @@ static void cmd_calib_save(int argc, char **argv)
     Alg_CalibSavePosition(axis);
 }
 
-static void cmd_calib_param(int argc, char **argv)
-{
-    uint8_t axis;
-    bool is_home;
-    if (argc < 5 || !cmd_parse_axis(argv[1], &axis)) {
-        printf("Usage: calib_param <axis 1-3> <home|end> <speed> <accel>\r\n");
-        return;
-    }
-    if (strcmp(argv[2], "home") == 0)       is_home = true;
-    else if (strcmp(argv[2], "end") == 0)   is_home = false;
-    else {
-        printf("Usage: calib_param <axis> <home|end> <speed> <accel>\r\n");
-        return;
-    }
-    unsigned long speed = strtoul(argv[3], NULL, 10);
-    unsigned long accel = strtoul(argv[4], NULL, 10);
-    if (speed < 200 || speed > 50000 || accel < 100 || accel > 5000) {
-        printf("Parameter range: speed 200~50000, accel 100~5000\r\n");
-        return;
-    }
-    Alg_CalibSetParam(axis, is_home, (uint16_t)speed, (uint16_t)accel);
-}
+/* 注：原 calib_param <axis> <home|end> <speed> <accel> 命令已删除
+ * —— 标定速度/加速度统一复用业务运动参数（0x0017/0x0018/0x0019），不再单独可设 */
 
 static void cmd_calib_params(int argc, char **argv)
 {
@@ -432,11 +412,11 @@ static void cmd_param_get(int argc, char **argv)
  *  - M1 为单轴，不参与同步 */
 static uint16_t door_group_mirror_id(uint16_t id)
 {
-    const uint16_t stride = (uint16_t)(PARAM_ID_M3_HOME_SPEED - PARAM_ID_M2_HOME_SPEED);
+    const uint16_t stride = (uint16_t)(PARAM_ID_M3_ORIGIN_PULSE - PARAM_ID_M2_ORIGIN_PULSE);
 
-    if (id >= PARAM_ID_M2_HOME_SPEED && id <= PARAM_ID_M2_CALIB_FLAGS)
+    if (id >= PARAM_ID_M2_ORIGIN_PULSE && id <= PARAM_ID_M2_CALIB_FLAGS)
         return (uint16_t)(id + stride);
-    if (id >= PARAM_ID_M3_HOME_SPEED && id <= PARAM_ID_M3_CALIB_FLAGS)
+    if (id >= PARAM_ID_M3_ORIGIN_PULSE && id <= PARAM_ID_M3_CALIB_FLAGS)
         return (uint16_t)(id - stride);
 
     switch (id)
@@ -542,8 +522,13 @@ static void cmd_param_set(int argc, char **argv)
         CenterFSM_ReloadParams();
         /* 三轴标定参数（0x001E~0x0035）只写 Flash 不会刷新算法 RAM 缓存，
          * 会导致 calib_params 显示与实际运行仍是旧值，故此处同步重载 */
-        if (id >= PARAM_ID_M1_HOME_SPEED && id <= PARAM_ID_M3_CALIB_FLAGS) {
+        if (id >= PARAM_ID_M1_ORIGIN_PULSE && id <= PARAM_ID_M3_CALIB_FLAGS) {
             Alg_CalibReloadParams(0);
+        }
+        /* 业务运动参数（开门/关门速度、加减速度）改动后立即生效：
+         * 它同时是标定/回零路径的速度来源，不重载会导致两边不一致 */
+        if (id == PARAM_ID_DOOR_SPEED || id == PARAM_ID_DOOR_CLOSE_SPEED || id == PARAM_ID_ACCELERATION) {
+            DroneDoorFSM_ReloadMotionParams();
         }
     } else {
         printf("Parameter set failed: %d\r\n", (int)r);
@@ -655,7 +640,6 @@ const CmdEntry_t g_cmd_table[] = {
     { CMD_CALIB_END,     "calib_end",     CMD_STATE_IDLE_DEBUG_FAULT, 1, cmd_calib_end     },
     { CMD_CALIB_TO_END,  "calib_to_end",  CMD_STATE_IDLE_DEBUG_FAULT, 1, cmd_calib_to_end  },
     { CMD_CALIB_SAVE,    "calib_save",    CMD_STATE_IDLE_DEBUG_FAULT, 1, cmd_calib_save    },
-    { CMD_CALIB_PARAM,   "calib_param",   CMD_STATE_IDLE_DEBUG_FAULT, 4, cmd_calib_param   },
     { CMD_CALIB_PARAMS,  "calib_params",  CMD_STATE_ALL,        1, cmd_calib_params  },
 
     /* ---- 参数通用读写命令 ---- */

@@ -799,13 +799,10 @@ const PARAM_DEFS = [
   { key: 'cdir', id: '0x001D', name: '归中推出方向', unit: '0/1',   min: 0,    max: 1 },
 ];
 
-/* 标定参数（三轴同构 8 项） */
 function hexId(v) { return '0x' + v.toString(16).toUpperCase().padStart(4, '0'); }
+/* 标定结果（三轴同构 4 项）
+ * 注：标定速度/加速度已不再独立保存 —— 统一复用业务运动参数（开门/关门速度、加减速度） */
 function calibParams(m) { return [
-  { id: hexId(0x1E + (m - 1) * 8), name: '回零速度',   unit: 'PPS',   min: 200, max: 50000 },
-  { id: hexId(0x1F + (m - 1) * 8), name: '回零加速度', unit: 'PPS/s', min: 100, max: 5000 },
-  { id: hexId(0x20 + (m - 1) * 8), name: '末端速度',   unit: 'PPS',   min: 200, max: 50000 },
-  { id: hexId(0x21 + (m - 1) * 8), name: '末端加速度', unit: 'PPS/s', min: 100, max: 5000 },
   { id: hexId(0x22 + (m - 1) * 8), name: '原点脉冲',   unit: 'pulse', min: 0,   max: 2147483647 },
   { id: hexId(0x23 + (m - 1) * 8), name: '末端脉冲',   unit: 'pulse', min: 0,   max: 2147483647 },
   { id: hexId(0x24 + (m - 1) * 8), name: '当前位置',   unit: 'pulse', min: 0,   max: 2147483647 },
@@ -873,7 +870,7 @@ function buildAdvParams() {
     /* M2/M3 并联驱动同一套门机构，固件会把配对参数镜像到另一轴 */
     let syncHint = '';
     if (g.title.indexOf('· M2') >= 0 || g.title.indexOf('· M3') >= 0) {
-      syncHint = '<div class="hint">M2/M3 并联驱动同一机构：保存时固件会同时写入另一轴，两轴 8 项保持完全一致（无需分别保存）</div>';
+      syncHint = '<div class="hint">M2/M3 并联驱动同一机构：保存时固件会同时写入另一轴，两轴 4 项保持完全一致（无需分别保存）</div>';
     } else if (g.title === '系统与电机') {
       syncHint = '<div class="hint">M2/M3 默认速度・默认方向・最大速度・加速度会自动同步到另一轴（最大速度取两者较小值）</div>';
     }

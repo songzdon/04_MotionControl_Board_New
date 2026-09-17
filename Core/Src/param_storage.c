@@ -115,14 +115,7 @@ static Parameter_t parameter_table[] = {
      sizeof(uint16_t), STORAGE_UI_HOME_SEARCH_SPEED, 0, "Home_Search_Speed", false},
     {PARAM_ID_CENTER_DIR, PARAM_TYPE_UINT16, PARAM_ACCESS_READ_WRITE,
         sizeof(uint16_t), STORAGE_UI_CENTER_DIR, 0, "Center_Dir", false},
-        {PARAM_ID_M1_HOME_SPEED, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
-        sizeof(uint32_t), STORAGE_UI_M1_HOME_SPEED, 0, "M1_Home_Speed", false},
-        {PARAM_ID_M1_HOME_ACCEL, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
-        sizeof(uint32_t), STORAGE_UI_M1_HOME_ACCEL, 0, "M1_Home_Accel", false},
-        {PARAM_ID_M1_END_SPEED, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
-        sizeof(uint32_t), STORAGE_UI_M1_END_SPEED, 0, "M1_End_Speed", false},
-        {PARAM_ID_M1_END_ACCEL, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
-        sizeof(uint32_t), STORAGE_UI_M1_END_ACCEL, 0, "M1_End_Accel", false},
+        /* M1 标定结果（速度/加速度已移除，统一走业务运动参数 0x0017~0x0019） */
         {PARAM_ID_M1_ORIGIN_PULSE, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
         sizeof(uint32_t), STORAGE_UI_M1_ORIGIN_PULSE, 0, "M1_Origin_Pulse", false},
         {PARAM_ID_M1_END_PULSE, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
@@ -131,15 +124,7 @@ static Parameter_t parameter_table[] = {
         sizeof(uint32_t), STORAGE_UI_M1_CURRENT_PULSE, 0, "M1_Current_Pulse", false},
         {PARAM_ID_M1_CALIB_FLAGS, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
         sizeof(uint32_t), STORAGE_UI_M1_CALIB_FLAGS, 0, "M1_Calib_Flags", false},
-        /* M2 标定参数 */
-        {PARAM_ID_M2_HOME_SPEED, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
-        sizeof(uint32_t), STORAGE_UI_M2_HOME_SPEED, 0, "M2_Home_Speed", false},
-        {PARAM_ID_M2_HOME_ACCEL, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
-        sizeof(uint32_t), STORAGE_UI_M2_HOME_ACCEL, 0, "M2_Home_Accel", false},
-        {PARAM_ID_M2_END_SPEED, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
-        sizeof(uint32_t), STORAGE_UI_M2_END_SPEED, 0, "M2_End_Speed", false},
-        {PARAM_ID_M2_END_ACCEL, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
-        sizeof(uint32_t), STORAGE_UI_M2_END_ACCEL, 0, "M2_End_Accel", false},
+        /* M2 标定结果 */
         {PARAM_ID_M2_ORIGIN_PULSE, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
         sizeof(uint32_t), STORAGE_UI_M2_ORIGIN_PULSE, 0, "M2_Origin_Pulse", false},
         {PARAM_ID_M2_END_PULSE, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
@@ -148,15 +133,7 @@ static Parameter_t parameter_table[] = {
         sizeof(uint32_t), STORAGE_UI_M2_CURRENT_PULSE, 0, "M2_Current_Pulse", false},
         {PARAM_ID_M2_CALIB_FLAGS, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
         sizeof(uint32_t), STORAGE_UI_M2_CALIB_FLAGS, 0, "M2_Calib_Flags", false},
-        /* M3 标定参数 */
-        {PARAM_ID_M3_HOME_SPEED, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
-        sizeof(uint32_t), STORAGE_UI_M3_HOME_SPEED, 0, "M3_Home_Speed", false},
-        {PARAM_ID_M3_HOME_ACCEL, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
-        sizeof(uint32_t), STORAGE_UI_M3_HOME_ACCEL, 0, "M3_Home_Accel", false},
-        {PARAM_ID_M3_END_SPEED, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
-        sizeof(uint32_t), STORAGE_UI_M3_END_SPEED, 0, "M3_End_Speed", false},
-        {PARAM_ID_M3_END_ACCEL, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
-        sizeof(uint32_t), STORAGE_UI_M3_END_ACCEL, 0, "M3_End_Accel", false},
+        /* M3 标定结果 */
         {PARAM_ID_M3_ORIGIN_PULSE, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
         sizeof(uint32_t), STORAGE_UI_M3_ORIGIN_PULSE, 0, "M3_Origin_Pulse", false},
         {PARAM_ID_M3_END_PULSE, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE,
@@ -498,25 +475,21 @@ StorageResult_t ParamStorage_ResetToDefaults(void)
         }
     }
     
-    // 三轴标定参数默认值（速度/加速度按统一范围；坐标清零、标志无效）
-    /* ID布局连续：M1=0x001E~0x0025, M2=0x0026~0x002D, M3=0x002E~0x0035
-     * 字段顺序: home_speed, home_accel, end_speed, end_accel,
-     *           origin_pulse, end_pulse, current_pulse, calib_flags */
+    // 三轴标定结果默认值（坐标清零、标志无效）
+    /* 注：标定速度/加速度已不再独立保存（复用业务运动参数 0x0017~0x0019）
+     * 各轴基址：M1=0x0022, M2=0x002A, M3=0x0032（间隔 8，中间 4 个空号）
+     * 字段顺序: origin_pulse, end_pulse, current_pulse, calib_flags */
     for (uint8_t hw = 0; hw < 3; hw++)
     {
-        const uint32_t calib_vals[8] = {
-            3000,   /* home_speed */
-            1000,   /* home_accel */
-            3000,   /* end_speed */
-            1000,   /* end_accel */
+        const uint32_t calib_vals[4] = {
             0,      /* origin_pulse */
             0,      /* end_pulse */
             0,      /* current_pulse */
             0       /* calib_flags: 0=未标定 */
         };
-        for (uint8_t j = 0; j < 8; j++)
+        for (uint8_t j = 0; j < 4; j++)
         {
-            uint16_t id = (uint16_t)(PARAM_ID_M1_HOME_SPEED + hw * 8 + j);
+            uint16_t id = (uint16_t)(PARAM_ID_M1_ORIGIN_PULSE + hw * 8 + j);
             Parameter_t* p = FindParameterById(id);
             if (p == NULL) continue;
             uint32_t val = calib_vals[j];

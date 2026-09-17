@@ -103,10 +103,6 @@ typedef enum {
 typedef struct {
     CalibStage_t stage;
     AxisHomeState_t home_state;   /* 每轴回零状态（独立状态，替代 ORIGIN_VALID 标志） */
-    uint32_t home_speed;
-    uint32_t home_accel;
-    uint32_t end_speed;
-    uint32_t end_accel;
     uint32_t origin_pulse;
     uint32_t end_pulse;
     uint32_t current_pulse;
@@ -116,9 +112,9 @@ typedef struct {
 
 /* 每轴标定上下文（index = 算法轴号 0-2） */
 static CalibCtx_t g_calib[3] = {
-    { .stage = CALIB_IDLE, .home_state = AXIS_HOME_UNKNOWN, .home_speed = 3000, .home_accel = 2000, .end_speed = 3000, .end_accel = 2000 },
-    { .stage = CALIB_IDLE, .home_state = AXIS_HOME_UNKNOWN, .home_speed = 3000, .home_accel = 2000, .end_speed = 3000, .end_accel = 2000 },
-    { .stage = CALIB_IDLE, .home_state = AXIS_HOME_UNKNOWN, .home_speed = 3000, .home_accel = 2000, .end_speed = 3000, .end_accel = 2000 },
+    { .stage = CALIB_IDLE, .home_state = AXIS_HOME_UNKNOWN },
+    { .stage = CALIB_IDLE, .home_state = AXIS_HOME_UNKNOWN },
+    { .stage = CALIB_IDLE, .home_state = AXIS_HOME_UNKNOWN },
 };
 
 /* 当前标定活动轴（硬件轴号 1-3，0=无标定进行） */
@@ -127,6 +123,13 @@ static uint8_t g_calib_active = 0;
 /* M1 归中电机回零方向（走向左限位的 DIR 电平），由 Alg_SetM1HomeDirection 注入
  * （统一来自 Center_Dir 参数），默认 false 保持与硬件一致（DIR LOW 走向左限位） */
 static bool s_m1_home_dir = false;
+
+/* 标定/回零路径的运动参数（由 drone_door_fsm 通过 Alg_SetCalibMotionParams 注入）：
+ * 直接复用业务流程的运动速度，保证“标定时的机械行为 = 业务时的机械行为”，
+ * 避免“标定 5000 / 业务 3000”这类不一致导致标定出的坐标不可信。 */
+static uint16_t s_calib_to_origin_pps = 3000;   /* 往原点(开门位)方向 = 开门速度 0x0017 */
+static uint16_t s_calib_to_end_pps    = 3000;   /* 往末端(夹紧位)方向 = 关门速度 0x0018 */
+static uint16_t s_calib_accel_pps     = 1000;   /* 加减速度 0x0019 */
 
 /* USER CODE END PV */
 
@@ -154,7 +157,7 @@ static bool Calib_OriginActive(uint8_t hw);
 static bool Calib_EndActive(uint8_t hw);
 /* M1 回零方向：统一由 Center_Dir（Alg_SetM1HomeDirection）决定；M2/M3 保持默认 */
 static bool Calib_HomeSearchDir(uint8_t hw);
-/* 标定参数 ID 映射（field: 0=home_speed,1=home_accel,2=end_speed,3=end_accel,4=origin,5=end,6=current,7=flags） */
+/* 标定结果 ID 映射（field: 0=origin, 1=end, 2=current, 3=flags） */
 static uint16_t Calib_ParamId(uint8_t hw, uint8_t field);
 /* 从 Flash 读取单轴 8 项标定数据到 RAM（sync_runtime_pos: 上电初始化时同时恢复运行位置） */
 static void Calib_LoadAxisParams(uint8_t hw, bool sync_runtime_pos);
@@ -526,24 +529,22 @@ void Alg_HomeSearch(uint16_t search_speed, uint16_t fine_speed, uint16_t acceler
 /* ===================== 标定参数 ID 映射 ===================== */
 static uint16_t Calib_ParamId(uint8_t hw, uint8_t field)
 {
-    static const uint16_t ids[3][8] = {
-        { PARAM_ID_M1_HOME_SPEED, PARAM_ID_M1_HOME_ACCEL, PARAM_ID_M1_END_SPEED, PARAM_ID_M1_END_ACCEL,
-          PARAM_ID_M1_ORIGIN_PULSE, PARAM_ID_M1_END_PULSE, PARAM_ID_M1_CURRENT_PULSE, PARAM_ID_M1_CALIB_FLAGS },
-        { PARAM_ID_M2_HOME_SPEED, PARAM_ID_M2_HOME_ACCEL, PARAM_ID_M2_END_SPEED, PARAM_ID_M2_END_ACCEL,
-          PARAM_ID_M2_ORIGIN_PULSE, PARAM_ID_M2_END_PULSE, PARAM_ID_M2_CURRENT_PULSE, PARAM_ID_M2_CALIB_FLAGS },
-        { PARAM_ID_M3_HOME_SPEED, PARAM_ID_M3_HOME_ACCEL, PARAM_ID_M3_END_SPEED, PARAM_ID_M3_END_ACCEL,
-          PARAM_ID_M3_ORIGIN_PULSE, PARAM_ID_M3_END_PULSE, PARAM_ID_M3_CURRENT_PULSE, PARAM_ID_M3_CALIB_FLAGS },
+    static const uint16_t ids[3][4] = {
+        { PARAM_ID_M1_ORIGIN_PULSE, PARAM_ID_M1_END_PULSE, PARAM_ID_M1_CURRENT_PULSE, PARAM_ID_M1_CALIB_FLAGS },
+        { PARAM_ID_M2_ORIGIN_PULSE, PARAM_ID_M2_END_PULSE, PARAM_ID_M2_CURRENT_PULSE, PARAM_ID_M2_CALIB_FLAGS },
+        { PARAM_ID_M3_ORIGIN_PULSE, PARAM_ID_M3_END_PULSE, PARAM_ID_M3_CURRENT_PULSE, PARAM_ID_M3_CALIB_FLAGS },
     };
-    if (hw < 1 || hw > 3 || field > 7) return 0;
+    if (hw < 1 || hw > 3 || field > 3) return 0;
     return ids[hw - 1][field];
 }
 
 /* ===================== 标定参数：Flash → RAM 加载 ===================== */
 /**
- * @brief  从 Flash 读取单轴 8 项标定数据到 RAM
+ * @brief  从 Flash 读取单轴 4 项标定结果到 RAM
  * @param  hw 硬件轴号 1-3
  * @param  sync_runtime_pos true=同时把 current_pulse 恢复为运行位置基准（仅上电初始化用）
- * @note   只刷新标定数据（速度/加速度/坐标/标志），不改动 home_state（回零状态）。
+ * @note   只刷新标定结果（坐标/标志），不改动 home_state（回零状态）。
+ *         标定速度/加速度已不再独立保存（复用业务运动参数）。
  *         用于：① 上电初始化；② param_set 改写标定参数后立即生效（无需重启）。
  */
 static void Calib_LoadAxisParams(uint8_t hw, bool sync_runtime_pos)
@@ -553,25 +554,17 @@ static void Calib_LoadAxisParams(uint8_t hw, bool sync_runtime_pos)
     uint8_t alg = hw - 1;
     uint32_t value;
 
-    if (ParamStorage_Read(Calib_ParamId(hw, 0), &value, sizeof(value)) == STORAGE_OK && value >= 200 && value <= 50000)
-        g_calib[alg].home_speed = value;
-    if (ParamStorage_Read(Calib_ParamId(hw, 1), &value, sizeof(value)) == STORAGE_OK && value >= 100 && value <= 5000)
-        g_calib[alg].home_accel = value;
-    if (ParamStorage_Read(Calib_ParamId(hw, 2), &value, sizeof(value)) == STORAGE_OK && value >= 200 && value <= 50000)
-        g_calib[alg].end_speed = value;
-    if (ParamStorage_Read(Calib_ParamId(hw, 3), &value, sizeof(value)) == STORAGE_OK && value >= 100 && value <= 5000)
-        g_calib[alg].end_accel = value;
-    if (ParamStorage_Read(Calib_ParamId(hw, 4), &value, sizeof(value)) == STORAGE_OK)
+    if (ParamStorage_Read(Calib_ParamId(hw, 0), &value, sizeof(value)) == STORAGE_OK)
         g_calib[alg].origin_pulse = value;
-    if (ParamStorage_Read(Calib_ParamId(hw, 5), &value, sizeof(value)) == STORAGE_OK)
+    if (ParamStorage_Read(Calib_ParamId(hw, 1), &value, sizeof(value)) == STORAGE_OK)
         g_calib[alg].end_pulse = value;
-    if (ParamStorage_Read(Calib_ParamId(hw, 6), &value, sizeof(value)) == STORAGE_OK) {
+    if (ParamStorage_Read(Calib_ParamId(hw, 2), &value, sizeof(value)) == STORAGE_OK) {
         g_calib[alg].current_pulse = value;
         if (sync_runtime_pos) {
             motionAlg.axis[alg].current_pulse = (int64_t)value;
         }
     }
-    if (ParamStorage_Read(Calib_ParamId(hw, 7), &value, sizeof(value)) == STORAGE_OK)
+    if (ParamStorage_Read(Calib_ParamId(hw, 3), &value, sizeof(value)) == STORAGE_OK)
         g_calib[alg].calib_flags = value;
 }
 
@@ -796,10 +789,10 @@ static void Calib_SaveParams(uint8_t hw)
         ci->current_pulse = current;
         ci->calib_flags   = flags;
 
-        ParamStorage_Write(Calib_ParamId(h, 4), &origin, sizeof(origin));
-        ParamStorage_Write(Calib_ParamId(h, 5), &end, sizeof(end));
-        ParamStorage_Write(Calib_ParamId(h, 6), &current, sizeof(current));
-        ParamStorage_Write(Calib_ParamId(h, 7), &flags, sizeof(flags));
+        ParamStorage_Write(Calib_ParamId(h, 0), &origin, sizeof(origin));
+        ParamStorage_Write(Calib_ParamId(h, 1), &end, sizeof(end));
+        ParamStorage_Write(Calib_ParamId(h, 2), &current, sizeof(current));
+        ParamStorage_Write(Calib_ParamId(h, 3), &flags, sizeof(flags));
     }
 }
 
@@ -895,12 +888,12 @@ static void Alg_ProcessCalib(void)
         Calib_SaveParams(hw);
         if (cc->stage == CALIB_RETURN_ORIGIN_FOR_END) {
             cc->stage = CALIB_SEARCH_END;
-            Calib_StartSearch(hw, true, cc->end_speed, cc->end_accel);
+            Calib_StartSearch(hw, true, s_calib_to_end_pps, s_calib_accel_pps);
             Calib_SetGroupState(hw, ALG_STATE_CALIB_END_SEARCH);
             printf("Axis %d origin confirmed, end search started\r\n", hw);
         } else if (cc->stage == CALIB_RETURN_ORIGIN_FOR_MOVE) {
             cc->stage = CALIB_MOVE_END;
-            Calib_StartPositionMove(hw, (int64_t)cc->end_pulse, cc->end_speed, cc->end_accel);
+            Calib_StartPositionMove(hw, (int64_t)cc->end_pulse, s_calib_to_end_pps, s_calib_accel_pps);
             Calib_SetGroupState(hw, ALG_STATE_CALIB_TO_END);
             printf("Axis %d origin confirmed, move to end started\r\n", hw);
         }
@@ -994,12 +987,12 @@ static void Alg_ProcessCalib(void)
             /* 下一次10ms周期才启动第二段，保证先停稳、清零，再从最小速度加速 */
             if (cc->stage == CALIB_RETURN_ORIGIN_FOR_END) {
                 cc->stage = CALIB_SEARCH_END;
-                Calib_StartSearch(hw, true, cc->end_speed, cc->end_accel);
+                Calib_StartSearch(hw, true, s_calib_to_end_pps, s_calib_accel_pps);
                 Calib_SetGroupState(hw, ALG_STATE_CALIB_END_SEARCH);
                 printf("Axis %d origin confirmed, end search started\r\n", hw);
             } else if (cc->stage == CALIB_RETURN_ORIGIN_FOR_MOVE) {
                 cc->stage = CALIB_MOVE_END;
-                Calib_StartPositionMove(hw, (int64_t)cc->end_pulse, cc->end_speed, cc->end_accel);
+                Calib_StartPositionMove(hw, (int64_t)cc->end_pulse, s_calib_to_end_pps, s_calib_accel_pps);
                 Calib_SetGroupState(hw, ALG_STATE_CALIB_TO_END);
                 printf("Axis %d origin confirmed, move to end started\r\n", hw);
             }
@@ -1087,10 +1080,10 @@ void Alg_CalibHome(uint8_t hw)
         return;
     }
     Calib_SetGroupHomeState(hw, AXIS_HOME_HOMING);   /* 回零状态：回零中 */
-    Calib_StartSearch(hw, Calib_HomeSearchDir(hw), cc->home_speed, cc->home_accel);
+    Calib_StartSearch(hw, Calib_HomeSearchDir(hw), s_calib_to_origin_pps, s_calib_accel_pps);
     Calib_SetGroupState(hw, ALG_STATE_CALIB_HOME);
-    printf("Axis %d origin search started: speed=%lu accel=%lu\r\n",
-           hw, (unsigned long)cc->home_speed, (unsigned long)cc->home_accel);
+    printf("Axis %d origin search started: speed=%u accel=%u\r\n",
+           hw, (unsigned)s_calib_to_origin_pps, (unsigned)s_calib_accel_pps);
 }
 
 void Alg_CalibCalibrateEnd(uint8_t hw)
@@ -1129,7 +1122,7 @@ void Alg_CalibCalibrateEnd(uint8_t hw)
         Calib_SetGroupState(hw, ALG_STATE_IDLE);
         return;
     }
-    Calib_StartSearch(hw, Calib_HomeSearchDir(hw), cc->home_speed, cc->home_accel);
+    Calib_StartSearch(hw, Calib_HomeSearchDir(hw), s_calib_to_origin_pps, s_calib_accel_pps);
     Calib_SetGroupState(hw, ALG_STATE_CALIB_TO_ORIGIN);
     printf("Axis %d end calibration: returning to origin\r\n", hw);
 }
@@ -1155,7 +1148,7 @@ void Alg_CalibMoveToEnd(uint8_t hw)
         Calib_SetGroupState(hw, ALG_STATE_IDLE);
         return;
     }
-    Calib_StartSearch(hw, Calib_HomeSearchDir(hw), cc->home_speed, cc->home_accel);
+    Calib_StartSearch(hw, Calib_HomeSearchDir(hw), s_calib_to_origin_pps, s_calib_accel_pps);
     Calib_SetGroupState(hw, ALG_STATE_CALIB_TO_ORIGIN);
     printf("Axis %d move-to-end: returning to origin\r\n", hw);
 }
@@ -1182,28 +1175,20 @@ void Alg_CalibSavePosition(uint8_t hw)
            hw, (unsigned long)cc->current_pulse);
 }
 
-void Alg_CalibSetParam(uint8_t hw, bool is_home, uint16_t speed, uint16_t acceleration)
+/**
+ * @brief  注入标定/回零路径使用的运动参数（由 drone_door_fsm 调用）
+ * @param  to_origin_pps 往原点(开门位)方向速度 PPS（= 开门速度 0x0017）
+ * @param  to_end_pps    往末端(夹紧位)方向速度 PPS（= 关门速度 0x0018）
+ * @param  accel_pps     加减速度 PPS/s（= 0x0019）
+ * @note   标定不再使用独立的 0x001E~0x0021 等参数，直接复用业务运动速度，
+ *         避免“标定速度 ≠ 业务速度”导致标定出的坐标在实际业务中不可信。
+ *         原 Alg_CalibSetParam() 已删除（已无独立可设的标定速度）。
+ */
+void Alg_SetCalibMotionParams(uint16_t to_origin_pps, uint16_t to_end_pps, uint16_t accel_pps)
 {
-    hw = Calib_NormalizeHw(hw);
-    uint32_t value;
-
-    /* 速度/加速度参数成对写入，保证两轴速度曲线一致 */
-    for (uint8_t i = 0; i < Calib_GroupSize(hw); i++) {
-        uint8_t h = Calib_GroupAxisAt(hw, i);
-        CalibCtx_t *cc = &g_calib[h - 1U];
-
-        if (is_home) {
-            cc->home_speed = speed;
-            cc->home_accel = acceleration;
-        } else {
-            cc->end_speed = speed;
-            cc->end_accel = acceleration;
-        }
-        value = speed;
-        ParamStorage_Write(Calib_ParamId(h, is_home ? 0 : 2), &value, sizeof(value));
-        value = acceleration;
-        ParamStorage_Write(Calib_ParamId(h, is_home ? 1 : 3), &value, sizeof(value));
-    }
+    if (to_origin_pps >= ALG_MIN_SPEED)        s_calib_to_origin_pps = to_origin_pps;
+    if (to_end_pps    >= ALG_MIN_SPEED)        s_calib_to_end_pps    = to_end_pps;
+    if (accel_pps     >= ALG_MIN_ACCELERATION) s_calib_accel_pps     = accel_pps;
 }
 
 /**
@@ -1239,10 +1224,7 @@ void Alg_CalibPrintParams(uint8_t hw)
                          (cc->home_state == AXIS_HOME_FAILED) ? "FAILED" : "UNKNOWN";
         printf("=== Axis %d Saved Parameters ===\r\n", h);
         printf("Home state: %s\r\n", hs);
-        printf("Home: speed=%lu PPS, accel=%lu PPS/s\r\n",
-               (unsigned long)cc->home_speed, (unsigned long)cc->home_accel);
-        printf("End: speed=%lu PPS, accel=%lu PPS/s\r\n",
-               (unsigned long)cc->end_speed, (unsigned long)cc->end_accel);
+        /* 速度/加速度已统一走业务运动参数（0x0017~0x0019），此处不再独立保存 */
         printf("Origin: %lu pulses\r\n", (unsigned long)cc->origin_pulse);
         printf("End position: %lu pulses\r\n", (unsigned long)cc->end_pulse);
         printf("Current position: %lu pulses\r\n", (unsigned long)cc->current_pulse);

@@ -75,8 +75,7 @@ typedef enum {
     CMD_CALIB_END,                /* calib_end <axis> */
     CMD_CALIB_TO_END,             /* calib_to_end <axis> */
     CMD_CALIB_SAVE,               /* calib_save <axis> */
-    CMD_CALIB_PARAM,              /* calib_param <axis> <home|end> <speed> <accel> */
-    CMD_CALIB_PARAMS,             /* calib_params <axis> */
+    CMD_CALIB_PARAMS,             /* calib_params <axis>：查看标定结果 */
 
     /* ---- 参数通用读写命令（直接访问参数存储） ---- */
     CMD_PARAM_GET,                /* param_get [id|name]：不指定则列出全部 */
