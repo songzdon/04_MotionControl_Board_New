@@ -86,7 +86,10 @@ static DoorHomeCtx_t g_door_home = {0};
 #define CALIB_FLAG_END_VALID     (1U << 1)
 #define CALIB_FLAG_CURRENT_VALID (1U << 2)
 #define CALIB_TIMEOUT_MS         300000U
-#define CALIB_MIN_SPEED          1U
+/* 标定/回零路径的起步速度：与普通运动的 ALG_MIN_SPEED 对齐。
+ * 原值 1 PPS 低于硬件实际可输出的最低频率（1MHz 基准 + 16 位 ARR ≈ 15.26 PPS），
+ * 起步段实际以约 15 PPS 蠕行（M1 约 0.04 mm/s），肉眼看不到动作、频率也不准。 */
+#define CALIB_MIN_SPEED          200U
 
 typedef enum {
     CALIB_IDLE = 0,

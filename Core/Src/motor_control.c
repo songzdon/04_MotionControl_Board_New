@@ -281,10 +281,10 @@ void MC_PulseIRQ_UpdatePos(uint8_t motor, bool direction)
  */
 static void MC_UpdatePPS(uint8_t motor, uint32_t pps)
 {
-    // 计数基准 1MHz：TIM3/TIM4 = 84MHz/(83+1)，TIM8 = 168MHz/(167+1)
+    // 基于固定预分频PSC=167，计数基准1MHz计算ARR值
     uint32_t arr_value = (1000000UL / pps) - 1;
     
-    // 限制ARR范围 (16位定时器最大65535) —— 因此实际最低输出频率约 15.26 PPS
+    // 限制ARR范围 (16位定时器最大65535) —— 实际最低输出频率约 15.26 PPS
     if(arr_value > 65535) arr_value = 65535;
     if(arr_value < 1) arr_value = 1;
     
@@ -292,28 +292,36 @@ static void MC_UpdatePPS(uint8_t motor, uint32_t pps)
     uint32_t compare = arr_value / 2;
     if(compare == 0) compare = 1;
 
-    /* 注意：本函数不得改写 CNT。
-     * 三个脉冲定时器均配置为 AutoReloadPreload=ENABLE，ARR 写入先进预装载寄存器，
-     * 在"更新事件"时才生效。加速阶段 ARR 单调减小，若此时用 CNT 与新 ARR 比较并清零，
-     * CNT 将永远够不到当前生效的（较大的）ARR → 更新事件永不产生 →
-     * 脉冲计数中断(HAL_TIM_PeriodElapsedCallback→Alg_UpdatePosition)丢失、
-     * 位置不涨、电机不转；等斜坡结束不再写 ARR 后才恢复正常。
-     * ARR 的平滑切换由预装载机制本身保证，无需手动干预 CNT。 */
+    /* 关于 CNT 同步（重要）：
+     * 三个脉冲定时器均为 AutoReloadPreload=ENABLE，PSC/ARR 写入先进预装载寄存器，
+     * 在"更新事件"时才生效。而"更新事件"正是脉冲计数中断的来源
+     * (HAL_TIM_PeriodElapsedCallback → Alg_UpdatePosition/MC_PulseIRQ_UpdatePos)。
+     * 若在脉冲输出运行中改写 CNT：加速阶段 ARR 单调减小，CNT 与尚未生效的新 ARR
+     * 比较后会被清零，导致 CNT 永远够不到"当前生效的旧 ARR" → 更新事件不产生 →
+     * 位置不涨、电机不动；且命中与否取决于 10ms 写入时刻的计数相位，
+     * 现场表现为"有时加减速正常、有时完全不动"。
+     * 因此 CNT 同步仅在脉冲输出已停止时执行（保留原意：避免下次启动首个周期过长）。
+     * 运行中改频的平滑过渡由 ARR 预装载机制本身保证。
+     * 注：用 CR1.CEN 判断真实硬件状态 —— MC_StartPulse() 是先置 RUN、
+     * 再调本函数、最后才 PWM_Start，故此处不能只看 motorHwStatus.state。 */
     switch(motor)
     {
         case 1: // TIM3_CH4 (PC9)
             __HAL_TIM_SET_AUTORELOAD(&htim3, arr_value);
             __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_4, compare);
+            if((TIM3->CR1 & TIM_CR1_CEN) == 0U && TIM3->CNT > arr_value) TIM3->CNT = 0;
             break;
             
         case 2: // TIM8_CH3 (PC8)
             __HAL_TIM_SET_AUTORELOAD(&htim8, arr_value);
             __HAL_TIM_SET_COMPARE(&htim8, TIM_CHANNEL_3, compare);
+            if((TIM8->CR1 & TIM_CR1_CEN) == 0U && TIM8->CNT > arr_value) TIM8->CNT = 0;
             break;
             
         case 3: // TIM4_CH2 (PD13)
             __HAL_TIM_SET_AUTORELOAD(&htim4, arr_value);
             __HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_2, compare);
+            if((TIM4->CR1 & TIM_CR1_CEN) == 0U && TIM4->CNT > arr_value) TIM4->CNT = 0;
             break;
     }
 }
