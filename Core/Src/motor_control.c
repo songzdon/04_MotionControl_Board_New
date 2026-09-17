@@ -281,10 +281,10 @@ void MC_PulseIRQ_UpdatePos(uint8_t motor, bool direction)
  */
 static void MC_UpdatePPS(uint8_t motor, uint32_t pps)
 {
-    // 基于固定预分频PSC=167，计数基准1MHz计算ARR值
+    // 计数基准 1MHz：TIM3/TIM4 = 84MHz/(83+1)，TIM8 = 168MHz/(167+1)
     uint32_t arr_value = (1000000UL / pps) - 1;
     
-    // 限制ARR范围 (16位定时器最大65535)
+    // 限制ARR范围 (16位定时器最大65535) —— 因此实际最低输出频率约 15.26 PPS
     if(arr_value > 65535) arr_value = 65535;
     if(arr_value < 1) arr_value = 1;
     
@@ -292,24 +292,28 @@ static void MC_UpdatePPS(uint8_t motor, uint32_t pps)
     uint32_t compare = arr_value / 2;
     if(compare == 0) compare = 1;
 
+    /* 注意：本函数不得改写 CNT。
+     * 三个脉冲定时器均配置为 AutoReloadPreload=ENABLE，ARR 写入先进预装载寄存器，
+     * 在"更新事件"时才生效。加速阶段 ARR 单调减小，若此时用 CNT 与新 ARR 比较并清零，
+     * CNT 将永远够不到当前生效的（较大的）ARR → 更新事件永不产生 →
+     * 脉冲计数中断(HAL_TIM_PeriodElapsedCallback→Alg_UpdatePosition)丢失、
+     * 位置不涨、电机不转；等斜坡结束不再写 ARR 后才恢复正常。
+     * ARR 的平滑切换由预装载机制本身保证，无需手动干预 CNT。 */
     switch(motor)
     {
         case 1: // TIM3_CH4 (PC9)
             __HAL_TIM_SET_AUTORELOAD(&htim3, arr_value);
             __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_4, compare);
-            if(TIM3->CNT > arr_value) TIM3->CNT = 0;
             break;
             
         case 2: // TIM8_CH3 (PC8)
             __HAL_TIM_SET_AUTORELOAD(&htim8, arr_value);
             __HAL_TIM_SET_COMPARE(&htim8, TIM_CHANNEL_3, compare);
-            if(TIM8->CNT > arr_value) TIM8->CNT = 0;
             break;
             
         case 3: // TIM4_CH2 (PD13)
             __HAL_TIM_SET_AUTORELOAD(&htim4, arr_value);
             __HAL_TIM_SET_COMPARE(&htim4, TIM_CHANNEL_2, compare);
-            if(TIM4->CNT > arr_value) TIM4->CNT = 0;
             break;
     }
 }
