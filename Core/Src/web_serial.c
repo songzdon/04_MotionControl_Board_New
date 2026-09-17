@@ -360,7 +360,9 @@ void WebSerial_SaveParams(int argc, char** argv)
 
     DroneDoorFSM_SetMotionParams(v[0], v[1], v[2], v[3], v[4], v[5], v[6]);
     DroneDoorFSM_SetCenterDirection((uint8_t)v[10]);
-    DroneDoorFSM_SetAxisMaxSpeeds(v[7], v[8], v[9]);
+    /* M2/M3 为并联驱动同一套门机构，最大速度必须一致：取两者较小值同时写入两轴 */
+    uint16_t m23 = (v[8] < v[9]) ? v[8] : v[9];
+    DroneDoorFSM_SetAxisMaxSpeeds(v[7], m23, m23);
 
     /* 写 EEPROM（与 UI Save 一致） */
     StorageResult_t ok = STORAGE_OK;
@@ -375,8 +377,8 @@ void WebSerial_SaveParams(int argc, char** argv)
     val = v[10]; if (ParamStorage_Write(PARAM_ID_CENTER_DIR, &val, sizeof(val)) != STORAGE_OK) ok = STORAGE_ERROR;
     uint32_t mval;
     mval = v[7]; if (ParamStorage_Write(PARAM_ID_MOTOR1_MAX_SPEED, &mval, sizeof(mval)) != STORAGE_OK) ok = STORAGE_ERROR;
-    mval = v[8]; if (ParamStorage_Write(PARAM_ID_MOTOR2_MAX_SPEED, &mval, sizeof(mval)) != STORAGE_OK) ok = STORAGE_ERROR;
-    mval = v[9]; if (ParamStorage_Write(PARAM_ID_MOTOR3_MAX_SPEED, &mval, sizeof(mval)) != STORAGE_OK) ok = STORAGE_ERROR;
+    mval = m23;  if (ParamStorage_Write(PARAM_ID_MOTOR2_MAX_SPEED, &mval, sizeof(mval)) != STORAGE_OK) ok = STORAGE_ERROR;
+    mval = m23;  if (ParamStorage_Write(PARAM_ID_MOTOR3_MAX_SPEED, &mval, sizeof(mval)) != STORAGE_OK) ok = STORAGE_ERROR;
 
     WebSerial_SendAck("save_params", ok == STORAGE_OK, ok == STORAGE_OK ? "saved" : "save failed");
     WebSerial_PushParams();

@@ -423,6 +423,36 @@ static void cmd_param_get(int argc, char **argv)
     param_print_value(id, &p);
 }
 
+/* M2/M3 为并联驱动同一套门机构（硬连接），以下参数必须两轴完全一致。
+ * 传入其中一个 ID，返回需要同步写入的另一轴 ID；无配对返回 0。
+ * 说明：
+ *  - 标定块 8 项：M2 0x0026~0x002D <-> M3 0x002E~0x0035（步长 8）
+ *  - 逐轴公共参数：默认速度/默认方向/最大速度/加速度
+ *    （默认方向不一致会导致同一条指令下两轴反向转，直接扭矩对撞）
+ *  - M1 为单轴，不参与同步 */
+static uint16_t door_group_mirror_id(uint16_t id)
+{
+    const uint16_t stride = (uint16_t)(PARAM_ID_M3_HOME_SPEED - PARAM_ID_M2_HOME_SPEED);
+
+    if (id >= PARAM_ID_M2_HOME_SPEED && id <= PARAM_ID_M2_CALIB_FLAGS)
+        return (uint16_t)(id + stride);
+    if (id >= PARAM_ID_M3_HOME_SPEED && id <= PARAM_ID_M3_CALIB_FLAGS)
+        return (uint16_t)(id - stride);
+
+    switch (id)
+    {
+        case PARAM_ID_DEFAULT_MOTOR2_SPEED: return PARAM_ID_DEFAULT_MOTOR3_SPEED;
+        case PARAM_ID_DEFAULT_MOTOR3_SPEED: return PARAM_ID_DEFAULT_MOTOR2_SPEED;
+        case PARAM_ID_DEFAULT_MOTOR2_DIR:   return PARAM_ID_DEFAULT_MOTOR3_DIR;
+        case PARAM_ID_DEFAULT_MOTOR3_DIR:   return PARAM_ID_DEFAULT_MOTOR2_DIR;
+        case PARAM_ID_MOTOR2_MAX_SPEED:     return PARAM_ID_MOTOR3_MAX_SPEED;
+        case PARAM_ID_MOTOR3_MAX_SPEED:     return PARAM_ID_MOTOR2_MAX_SPEED;
+        case PARAM_ID_MOTOR2_ACCEL:         return PARAM_ID_MOTOR3_ACCEL;
+        case PARAM_ID_MOTOR3_ACCEL:         return PARAM_ID_MOTOR2_ACCEL;
+        default:                            return 0;
+    }
+}
+
 static void cmd_param_set(int argc, char **argv)
 {
     if (argc < 3)
@@ -494,6 +524,20 @@ static void cmd_param_set(int argc, char **argv)
     StorageResult_t r = ParamStorage_Write(id, buf, p.data_size);
     if (r == STORAGE_OK) {
         printf("Parameter 0x%04X %-20s set OK\r\n", id, p.param_name);
+
+        /* M2/M3 门轴组：同一参数镜像到另一轴，保证两轴完全一致 */
+        {
+            uint16_t id_mirror = door_group_mirror_id(id);
+            if (id_mirror != 0) {
+                if (ParamStorage_Write(id_mirror, buf, p.data_size) == STORAGE_OK) {
+                    printf("Door group sync: 0x%04X -> 0x%04X (M2/M3 kept identical)\r\n",
+                           id, id_mirror);
+                } else {
+                    printf("Door group sync FAILED: 0x%04X\r\n", id_mirror);
+                }
+            }
+        }
+
         /* 归中参数被修改时立即重载，使新值马上生效（无需重启） */
         CenterFSM_ReloadParams();
         /* 三轴标定参数（0x001E~0x0035）只写 Flash 不会刷新算法 RAM 缓存，

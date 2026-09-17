@@ -863,7 +863,15 @@ buildParamsBox();
 
 function buildAdvParams() {
   const box = document.getElementById('advParamsBox');
-  box.innerHTML = ADV_GROUPS.map((g, gi) => `
+  box.innerHTML = ADV_GROUPS.map((g, gi) => {
+    /* M2/M3 并联驱动同一套门机构，固件会把配对参数镜像到另一轴 */
+    let syncHint = '';
+    if (g.title.indexOf('· M2') >= 0 || g.title.indexOf('· M3') >= 0) {
+      syncHint = '<div class="hint">M2/M3 并联驱动同一机构：保存时固件会同时写入另一轴，两轴 8 项保持完全一致（无需分别保存）</div>';
+    } else if (g.title === '系统与电机') {
+      syncHint = '<div class="hint">M2/M3 默认速度・默认方向・最大速度・加速度会自动同步到另一轴（最大速度取两者较小值）</div>';
+    }
+    return `
     <details class="adv-group" ${gi === 0 ? 'open' : ''}>
       <summary>${g.title} <span class="gcnt">${g.params.length} 项</span></summary>
       <div class="params">
@@ -873,7 +881,9 @@ function buildAdvParams() {
           </div>`).join('')}
       </div>
       <div class="params-actions"><button class="primary" onclick="saveGroup(${gi})">保存 ${g.title}</button></div>
-    </details>`).join('');
+      ${syncHint}
+    </details>`;
+  }).join('');
 }
 buildAdvParams();
 
@@ -903,6 +913,11 @@ function saveParams() {
     return v;
   });
   if (vals.some(v => v === null)) return;
+  /* M2/M3 并联驱动同一机构：最大速度必须一致，取较小值同时写入两轴（与固件一致） */
+  const m23 = Math.min(vals[8], vals[9]);
+  vals[8] = m23; vals[9] = m23;
+  document.getElementById('p_m2').value = m23;
+  document.getElementById('p_m3').value = m23;
   send('save_params ' + vals.join(' '));
 }
 function saveGroup(gi) {
