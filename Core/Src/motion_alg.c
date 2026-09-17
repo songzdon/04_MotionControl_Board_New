@@ -711,6 +711,13 @@ static void Alg_ProcessCalib(void)
     AxisAlg_t *axis = &motionAlg.axis[alg];
     uint32_t now = HAL_GetTick();
 
+    /* 兜底：标定阶段已回到 IDLE 却仍占用活动标志（异常分支退出）→ 立即释放，
+     * 否则所有 calib_* 命令会永久报 "busy or alarm" */
+    if (cc->stage == CALIB_IDLE) {
+        g_calib_active = 0;
+        return;
+    }
+
     /* 回程到原点：空闲且原点有效 → 确认原点并进入下一段 */
     if (axis->state == ALG_STATE_IDLE && Calib_OriginActive(hw)) {
         axis->current_pulse = 0;
@@ -736,6 +743,26 @@ static void Alg_ProcessCalib(void)
     /* 报警/超时 → 失败 */
     if (axis->alarm || now > cc->timeout_tick) {
         Calib_Finish(hw, false);
+        return;
+    }
+
+    /* 运动到末端段完成判定（必须以「标定阶段」为准，不能只认 axis->state）：
+     * PWM 脉冲中断里的 Alg_UpdatePosition() 在到位时会直接把 state 置为
+     * ALG_STATE_IDLE 并拉停脉冲，此时下方以 state==ALG_STATE_CALIB_TO_END 为入口的
+     * 分支不会被进入，完成事件永久丢失 → cc->stage 停在 CALIB_MOVE_END、
+     * g_calib_active 不释放，后续 calib_* 命令一直报 "busy or alarm"。
+     * 故此处按阶段补一次判定。 */
+    if (cc->stage == CALIB_MOVE_END && axis->state == ALG_STATE_IDLE) {
+        if (axis->current_pulse >= 0 && axis->current_pulse <= UINT32_MAX) {
+            cc->current_pulse = (uint32_t)axis->current_pulse;
+            cc->calib_flags |= CALIB_FLAG_CURRENT_VALID;
+            Calib_SaveParams(hw);
+            cc->stage = CALIB_IDLE;
+            g_calib_active = 0;
+            printf("Axis %d moved to end position\r\n", hw);
+        } else {
+            Calib_Finish(hw, false);
+        }
         return;
     }
 
