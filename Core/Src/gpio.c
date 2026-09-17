@@ -70,9 +70,6 @@ void MX_GPIO_Init(void)
   HAL_GPIO_WritePin(GPIOG, MOTOR1_DIR_Pin|MOTOR1_ENA_Pin|MOTOR2_DIR_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(TFT_BL_GPIO_Port, TFT_BL_Pin, GPIO_PIN_RESET);
-
-  /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(MOTOR3_DIR_GPIO_Port, MOTOR3_DIR_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level : SPI Flash CS 高电平失活 */
@@ -119,13 +116,6 @@ void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
   HAL_GPIO_Init(MOTOR3_DIR_GPIO_Port, &GPIO_InitStruct);
-
-  /*Configure GPIO pin : TFT_BL_Pin */
-  GPIO_InitStruct.Pin = TFT_BL_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
-  HAL_GPIO_Init(TFT_BL_GPIO_Port, &GPIO_InitStruct);
 
   /*Configure GPIO pin : SPI1_CS_Pin (SPI Flash 片选, 输出) */
   GPIO_InitStruct.Pin = SPI1_CS_Pin;

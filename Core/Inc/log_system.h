@@ -95,6 +95,13 @@ bool Log_IsModuleEnabled(LogModule_t module);
 void Log_Output(LogLevel_t level, LogModule_t module, const char* format, ...);
 
 /**
+ * @brief 日志镜像钩子（弱函数）：由 web_serial 模块提供强实现，
+ *        将每条日志转发到 USART2 供网页上位机显示。日志系统在输出时调用。
+ * @param line 完整日志行（含级别/模块/时间戳，以 \r\n 结尾）
+ */
+void Log_WebMirror(const char* line);
+
+/**
  * @brief 状态机状态切换日志
  * @param old_state: 旧状态
  * @param new_state: 新状态

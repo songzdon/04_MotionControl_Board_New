@@ -25,7 +25,6 @@
 #include "tim.h"
 #include "usart.h"
 #include "gpio.h"
-#include "fsmc.h"
 #include "spi.h"
 #include "motor_control.h"
 #include "sensor_detect.h"
@@ -37,11 +36,7 @@
 #include "system_control.h"
 #include "drone_door_fsm.h"
 #include "led_control.h"
-#include "tftlcd.h"
-#include "sram.h"
-#include "lvgl.h"
-#include "lv_port_disp.h"
-#include "ui/app.h"
+#include "web_serial.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
@@ -82,8 +77,7 @@ static volatile bool sensor_detect_initialized = false;
 static volatile bool can_comm_initialized = false;
 static volatile bool motion_alg_initialized = false;
 static volatile bool param_storage_initialized = false;
-static volatile uint32_t last_update = 0;
-static volatile uint32_t last_ui_update = 0;
+static volatile uint32_t last_web_push = 0;
 
 extern volatile uint16_t txHead;
 extern volatile uint16_t txTail;
@@ -137,7 +131,7 @@ int main(void)
   MX_TIM4_Init();
   MX_TIM8_Init();
   MX_USART1_UART_Init();
-  MX_FSMC_Init();
+  MX_USART2_UART_Init();
   MX_TIM6_Init();
   /* USER CODE BEGIN 2 */
 
@@ -164,7 +158,7 @@ int main(void)
     Alg_MotionTask();           // 运动算法更新
     SensorDetect_PollSensors(); // 轮询非中断传感器
     MC_HwTask();                // 电机底层硬件巡检（报警检测）
-    EStop_Process();            // UI刷新前先处理急停
+    EStop_Process();            // 急停消抖（优先于其他业务）
     LED_Update();
     SafetyLight_Update();
     ProcessSystemCommands();    // 串口命令处理
@@ -172,10 +166,10 @@ int main(void)
     DroneDoorFSM_Process();     // 状态机主循环
     CenterFSM_Process();        // 归中状态机（回零/四段归中/演示）
     HandleSystemFaults();       // 故障周期检测
-    // UI 刷新：变化触发 + KEY4 手动，整页重绘（不做局部刷新，避免花屏/撕裂）
-    if (current_time - last_update > 100) {
-        last_update = current_time;
-        App_Refresh();
+    // 网页遥测推送：100ms (10Hz) 门控，与旧版网页上位机协议一致
+    if (current_time - last_web_push > 100) {
+        last_web_push = current_time;
+        WebSerial_PushTelemetry();
     }
 #endif
     if (current_time - last_iwdg_feed_time > 500) {

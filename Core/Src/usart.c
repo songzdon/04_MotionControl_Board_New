@@ -24,8 +24,9 @@
 #include "stdio.h"
 #include "string.h"
 #include <stdint.h>
+#include "web_serial.h"
 
-// 重定向标准输出到串口
+// 重定向标准输出到调试串口 USART1（分流：USART1=调试/printf，USART2=网页遥测）
 int fputc(int ch, FILE *f)
 {
     HAL_UART_Transmit(&huart1, (uint8_t *)&ch, 1, 10);
@@ -63,12 +64,14 @@ int _read(int file, char *ptr, int len)
 /* USER CODE END 0 */
 
 UART_HandleTypeDef huart1;
+UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
 // 接收缓冲区定义
 uint8_t USART1_RX_BUF[USART1_REC_LEN];     //接收缓冲,最大USART_REC_LEN个字节.
 uint16_t USART1_RX_STA=0;       //接收状态标记
 uint8_t aRxBuffer[RXBUFFERSIZE];//HAL库使用的串口接收缓冲
+uint8_t aRxBuffer2[RXBUFFERSIZE];//USART2接收缓冲(网页上位机)
 
 // 发送缓冲区定义
 #define TX_BUFFER_SIZE 256
@@ -115,6 +118,30 @@ void MX_USART1_UART_Init(void)
 
 }
 
+/* USART2 init function (网页上位机 Web Serial: PD5=TX / PD6=RX) */
+
+void MX_USART2_UART_Init(void)
+{
+  huart2.Instance = USART2;
+  huart2.Init.BaudRate = 115200;
+  huart2.Init.WordLength = UART_WORDLENGTH_8B;
+  huart2.Init.StopBits = UART_STOPBITS_1;
+  huart2.Init.Parity = UART_PARITY_NONE;
+  huart2.Init.Mode = UART_MODE_TX_RX;
+  huart2.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+  huart2.Init.OverSampling = UART_OVERSAMPLING_16;
+  if (HAL_UART_Init(&huart2) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /* 启动接收中断 */
+  if(HAL_UART_Receive_IT(&huart2, (uint8_t *)aRxBuffer2, 1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+}
+
 void HAL_UART_MspInit(UART_HandleTypeDef* uartHandle)
 {
 
@@ -145,6 +172,27 @@ void HAL_UART_MspInit(UART_HandleTypeDef* uartHandle)
   /* USER CODE BEGIN USART1_MspInit 1 */
 
   /* USER CODE END USART1_MspInit 1 */
+  }
+  else if(uartHandle->Instance==USART2)
+  {
+    /* USART2 clock enable */
+    __HAL_RCC_USART2_CLK_ENABLE();
+
+    __HAL_RCC_GPIOD_CLK_ENABLE();
+    /**USART2 GPIO Configuration
+    PD5     ------> USART2_TX
+    PD6     ------> USART2_RX
+    */
+    GPIO_InitStruct.Pin = GPIO_PIN_5|GPIO_PIN_6;
+    GPIO_InitStruct.Mode = GPIO_MODE_AF_PP;
+    GPIO_InitStruct.Pull = GPIO_NOPULL;
+    GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
+    GPIO_InitStruct.Alternate = GPIO_AF7_USART2;
+    HAL_GPIO_Init(GPIOD, &GPIO_InitStruct);
+
+    /* USART2 interrupt Init */
+    HAL_NVIC_SetPriority(USART2_IRQn, 3, 0);
+    HAL_NVIC_EnableIRQ(USART2_IRQn);
   }
 }
 
@@ -264,10 +312,16 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 			}
 		}
 	}
+	else if(huart->Instance==USART2)
+	{
+		/* 网页串口(USART2)接收：重启接收中断，数据交由 WebSerial 处理 */
+		HAL_UART_Receive_IT(&huart2, &aRxBuffer2[0], 1);
+		WebSerial_OnRxByte(aRxBuffer2[0]);
+	}
 }
 
 /**
- * @brief  USART1发送完成回调函数
+ * @brief  串口发送完成回调：USART1 喂调试 TX 环，USART2 喂网页 TX 环
  */
 void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
 {
@@ -278,6 +332,10 @@ void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
             txTail = (txTail + 1) % TX_BUFFER_SIZE;
             HAL_UART_Transmit_IT(huart, &txBuffer[txTail], 1);
         }
+    }
+    else if(huart->Instance == USART2)
+    {
+        WebSerial_OnTxDone();
     }
 }
 

@@ -42,8 +42,8 @@ uint32_t System_GetResetReason(void);
 void System_StartupRecovery(void);
 
 /**
- * @brief  UI初始化完成后调用：若正常上电需要手动回零，显示弹窗提示
- * @note   必须在 lv_init / App_Init 之后调用
+ * @brief  UI初始化完成后调用：若正常上电需要手动回零，输出提示
+ * @note   无屏模式：仅记录日志（日志镜像到网页上位机）
  */
 void System_CheckStartupPopup(void);
 
@@ -64,7 +64,7 @@ void System_CheckStartupPopup(void);
 void InitializeModularSystem(void);
 
 /**
- * @brief 从FSM读取运动参数并同步到UI上下文（开机加载EEPROM后调用）
+ * @brief 从FSM读取运动参数并同步到UI上下文（无屏后为空实现，保留兼容旧调用）
  */
 void System_LoadUIParams(void);
 
@@ -142,6 +142,12 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin);
  * @brief 按键按下/长按/双击/释放事件回调
  */
 void KEY_EventHandler(uint8_t key_id, KeyEvent_t event);
+
+/**
+ * @brief 按键后备处理（无屏模式）：屏幕移除后按键不再驱动页面，
+ *        目前仅 KEY1 绑定「清故障」，其余动作待确认后在此补充
+ */
+void Key_FallbackHandler(uint8_t key_id, KeyEvent_t event);
 
 /****************************************************************************
  * 模块内部依赖函数声明（供本c内部调用，外部不建议直接调用）

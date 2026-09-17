@@ -21,7 +21,7 @@
 #include "motion_alg.h"
 #include "log_system.h"
 #include "param_storage.h"
-#include "ui/ui_popup.h"
+#include "web_serial.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -47,10 +47,9 @@ static bool cmd_parse_axis(const char* str, uint8_t* axis)
 /* ===================== 业务命令（→ 状态机事件） ===================== */
 static void cmd_open(int argc, char **argv)
 {
-    // 回零检查：如果系统未回零，显示弹窗并阻止操作
+    // 回零检查：如果系统未回零，拒绝操作（无屏模式：仅串口/网页文本提示）
     bool all_homed = Alg_CalibIsOriginValid(1) && Alg_CalibIsOriginValid(2) && Alg_CalibIsOriginValid(3);
     if (!all_homed) {
-        UI_Popup_Show(POPUP_TYPE_MANUAL_HOMING);
         printf("Manual homing required before opening doors\r\n");
         return;
     }
@@ -72,10 +71,9 @@ static void cmd_open(int argc, char **argv)
 
 static void cmd_close(int argc, char **argv)
 {
-    // 回零检查：如果系统未回零，显示弹窗并阻止操作
+    // 回零检查：如果系统未回零，拒绝操作（无屏模式：仅串口/网页文本提示）
     bool all_homed = Alg_CalibIsOriginValid(1) && Alg_CalibIsOriginValid(2) && Alg_CalibIsOriginValid(3);
     if (!all_homed) {
-        UI_Popup_Show(POPUP_TYPE_MANUAL_HOMING);
         printf("Manual homing required before closing doors\r\n");
         return;
     }
@@ -559,6 +557,24 @@ static void cmd_rel(int argc, char **argv)
     printf("Axis %d moving relative %ld pulses\r\n", axis, (long)offset);
 }
 
+/* ===================== 网页上位机命令（输出 JSON 到 USART2） ===================== */
+static void cmd_get_params(int argc, char **argv)
+{
+    (void)argc; (void)argv;
+    WebSerial_PushParams();
+}
+
+static void cmd_list_params(int argc, char **argv)
+{
+    (void)argc; (void)argv;
+    WebSerial_ListParams();
+}
+
+static void cmd_save_params(int argc, char **argv)
+{
+    WebSerial_SaveParams(argc, argv);
+}
+
 /* ===================== 命令表 ===================== */
 const CmdEntry_t g_cmd_table[] = {
     /* ---- 业务命令（→ 状态机事件） ---- */
@@ -601,6 +617,11 @@ const CmdEntry_t g_cmd_table[] = {
     { CMD_MOTOR,        "motor",     CMD_STATE_IDLE_DEBUG, 4, cmd_motor },
     { CMD_MOVE,         "move",      CMD_STATE_IDLE_DEBUG, 2, cmd_move  },
     { CMD_REL,          "rel",       CMD_STATE_IDLE_DEBUG, 2, cmd_rel   },
+
+    /* ---- 网页上位机专用命令（输出 JSON） ---- */
+    { CMD_GET_PARAMS,   "get_params",  CMD_STATE_ALL, 0,  cmd_get_params  },
+    { CMD_LIST_PARAMS,  "list_params", CMD_STATE_ALL, 0,  cmd_list_params },
+    { CMD_SAVE_PARAMS,  "save_params", CMD_STATE_ALL, 11, cmd_save_params },
 };
 
 const uint16_t g_cmd_table_size = (uint16_t)(sizeof(g_cmd_table) / sizeof(g_cmd_table[0]));

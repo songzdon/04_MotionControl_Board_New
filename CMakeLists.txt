@@ -42,9 +42,6 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined library search paths
 )
 
-file(GLOB_RECURSE LVGL_SOURCES
-    ${CMAKE_CURRENT_SOURCE_DIR}/lvgl/src/*.c
-)
 # Add sources to executable
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/key.c
@@ -65,31 +62,17 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/cmd_parser.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/cmd_executor.c
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/cmd_table.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/tftlcd.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/sram.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/lv_port_disp.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/app.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/input.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/ui_common.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/page_main.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/page_param.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/page_gpio.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/page_flow.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/ui/ui_popup.c
-    ${LVGL_SOURCES}
+    ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/web_serial.c
 )
 
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Inc
-    ${CMAKE_CURRENT_SOURCE_DIR}/lvgl
-    ${CMAKE_CURRENT_SOURCE_DIR}/lvgl/src
 )
 
 # Add project symbols (macros)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined symbols
-    LV_LVGL_H_INCLUDE_SIMPLE=1
 )
 
 # Remove wrong libob.a library dependency when using cpp files
