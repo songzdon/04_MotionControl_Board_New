@@ -129,8 +129,6 @@ typedef struct {
     /* ---- 双舱门 M2/M3 ---- */
     int64_t       m2_hw_pos;
     int64_t       m3_hw_pos;
-    uint16_t      home_target_mm;     /* 归中行程 (mm) */
-    uint16_t      door_open_pos_mm;   /* 开门到位位置 (mm) */
 
     /* ---- 用户可配置运动参数 ---- */
     uint16_t      user_door_open_speed_pps;

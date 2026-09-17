@@ -316,7 +316,7 @@ void Alg_ForceCompleteSync(uint8_t axis_mask, int64_t target_pulses[3], bool cor
 /**
  * @brief 舱门(M2/M3)归位：往开门方向搜索开门到位传感器，触发后停并设坐标为 home_pos_pulse
  * @param door 舱门号 (1=左M2, 2=右M3)
- * @param home_pos_pulse 归位完成后设置的脉冲坐标（方案X=开门目标位置 door_open_pos_mm 对应脉冲）
+ * @param home_pos_pulse 归位完成后设置的脉冲坐标（开门目标位置对应的脉冲值）
  * @param search_speed 搜索速度 PPS
  * @param fine_speed 精定位速度 PPS（保留接口）
  * @param acceleration 加速度 PPS/s

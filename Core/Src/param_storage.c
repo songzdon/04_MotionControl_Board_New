@@ -103,16 +103,12 @@ static Parameter_t parameter_table[] = {
     {PARAM_ID_USER_SCALE_FACTOR_Z, PARAM_TYPE_UINT32, PARAM_ACCESS_READ_WRITE, 
      sizeof(uint32_t), STORAGE_AREA_USER_START + 104, 0, "User_Scale_Z", false},
     /* UI可调运动参数 */
-    {PARAM_ID_CENTER_DISTANCE, PARAM_TYPE_UINT16, PARAM_ACCESS_READ_WRITE, 
-     sizeof(uint16_t), STORAGE_UI_CENTER_DISTANCE, 0, "Center_Distance", false},
     {PARAM_ID_DOOR_SPEED, PARAM_TYPE_UINT16, PARAM_ACCESS_READ_WRITE, 
      sizeof(uint16_t), STORAGE_UI_DOOR_SPEED, 0, "Door_Speed", false},
     {PARAM_ID_DOOR_CLOSE_SPEED, PARAM_TYPE_UINT16, PARAM_ACCESS_READ_WRITE, 
      sizeof(uint16_t), STORAGE_UI_DOOR_CLOSE_SPEED, 0, "Door_Close_Speed", false},
     {PARAM_ID_ACCELERATION, PARAM_TYPE_UINT16, PARAM_ACCESS_READ_WRITE, 
      sizeof(uint16_t), STORAGE_UI_ACCELERATION, 0, "Acceleration", false},
-    {PARAM_ID_DOOR_OPEN_POS, PARAM_TYPE_UINT16, PARAM_ACCESS_READ_WRITE, 
-     sizeof(uint16_t), STORAGE_UI_DOOR_OPEN_POS, 0, "Door_Open_Pos", false},
     {PARAM_ID_CENTER_PUSH_SPEED, PARAM_TYPE_UINT16, PARAM_ACCESS_READ_WRITE, 
      sizeof(uint16_t), STORAGE_UI_CENTER_PUSH_SPEED, 0, "Center_Push_Speed", false},
     {PARAM_ID_HOME_SEARCH_SPEED, PARAM_TYPE_UINT16, PARAM_ACCESS_READ_WRITE, 
@@ -451,11 +447,9 @@ StorageResult_t ParamStorage_ResetToDefaults(void)
     
     // UI可调运动参数默认值（与 drone_door_fsm.h 默认一致）
     uint16_t ui_defaults[][2] = {
-        {PARAM_ID_CENTER_DISTANCE,   50},     /* 归中距离 mm */
         {PARAM_ID_DOOR_SPEED,        3000},   /* 开门速度 PPS */
         {PARAM_ID_DOOR_CLOSE_SPEED,  3000},   /* 关门速度 PPS */
         {PARAM_ID_ACCELERATION,      1000},   /* 加减速度 PPS/s */
-        {PARAM_ID_DOOR_OPEN_POS,     10},     /* 开门位置 mm */
         {PARAM_ID_CENTER_PUSH_SPEED, 3000},   /* 归中推出速度 PPS */
         {PARAM_ID_HOME_SEARCH_SPEED, 3000},   /* 回零搜索速度 PPS */
         {PARAM_ID_CENTER_DIR,        0},      /* 归中方向 0=反向 */

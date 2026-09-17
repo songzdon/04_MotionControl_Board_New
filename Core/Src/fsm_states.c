@@ -239,12 +239,11 @@ void FSM_HomeCentering_Enter(void)
         FSM_ChangeState(SYS_STATE_HOME_FAILED_WAIT);
         return;
     }
-    /* 归中行程（mm）仅作安全上限软限位；流程演示模式（flow_demo）用虚拟传感器归中，不设软限位 */
-    if (c->flow_demo_mode) {
-        CenterFSM_SetSoftLimitPulses(0);
-    } else {
-        CenterFSM_SetSoftLimitPulses((uint32_t)MM_TO_PULSE(AXIS_HOME_MOTOR, c->home_target_mm));
-    }
+    /* 归中行程上限统一交给 CenterFSM 内部的空载保护上限
+     * （PARAM_ID_CENTER_MAX_SAFE_PULSES = 0x003B，默认 520000 脉冲 ≈ 1300mm）。
+     * 此处不再设置业务软限位：归中停机只由传感器驱动，真实模式与演示模式逻辑一致。
+     * 原“归中距离”软限位与空载保护上限判据完全相同，属重复保护，已移除。 */
+    CenterFSM_SetSoftLimitPulses(0);
     if (!CenterFSM_Start(c->flow_demo_mode)) {
         LOG_FSM("HOME_CENTERING: start failed, waiting for retry");
         FSM_ChangeState(SYS_STATE_HOME_FAILED_WAIT);

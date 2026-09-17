@@ -139,12 +139,14 @@ typedef enum {
 #define PARAM_ID_USER_SCALE_FACTOR_Y     0x0014
 #define PARAM_ID_USER_SCALE_FACTOR_Z     0x0015
 
-/* UI可调运动参数ID */
-#define PARAM_ID_CENTER_DISTANCE    0x0016
+/* UI可调运动参数ID
+ * 注：0x0016(Center_Distance) / 0x001A(Door_Open_Pos) 已废弃删除：
+ *     - Center_Distance 原被当作归中软限位，与 0x003B 空载保护上限判据完全重复
+ *     - Door_Open_Pos 属只存不用的死参数
+ *     ID 保留空洞不复用，避免旧 Flash 残留值被误读 */
 #define PARAM_ID_DOOR_SPEED         0x0017
 #define PARAM_ID_DOOR_CLOSE_SPEED   0x0018
 #define PARAM_ID_ACCELERATION       0x0019
-#define PARAM_ID_DOOR_OPEN_POS      0x001A
 #define PARAM_ID_CENTER_PUSH_SPEED  0x001B
 #define PARAM_ID_HOME_SEARCH_SPEED  0x001C
 #define PARAM_ID_CENTER_DIR         0x001D   // 归中推出方向 (0=反向推出, 1=正向推出)
@@ -203,11 +205,10 @@ typedef enum {
 
 /* UI可调参数存储地址（独立扇区3，8KB空间 0x003000~0x005000） */
 #define STORAGE_UI_PARAM_BASE           0x003000
-#define STORAGE_UI_CENTER_DISTANCE      (STORAGE_UI_PARAM_BASE + 0)
+/* +0 / +32 两个槽位原为 Center_Distance / Door_Open_Pos，已废弃空置，不要再复用 */
 #define STORAGE_UI_DOOR_SPEED           (STORAGE_UI_PARAM_BASE + 8)
 #define STORAGE_UI_DOOR_CLOSE_SPEED     (STORAGE_UI_PARAM_BASE + 16)
 #define STORAGE_UI_ACCELERATION         (STORAGE_UI_PARAM_BASE + 24)
-#define STORAGE_UI_DOOR_OPEN_POS        (STORAGE_UI_PARAM_BASE + 32)
 #define STORAGE_UI_CENTER_PUSH_SPEED    (STORAGE_UI_PARAM_BASE + 40)
 #define STORAGE_UI_HOME_SEARCH_SPEED    (STORAGE_UI_PARAM_BASE + 48)
 #define STORAGE_UI_CENTER_DIR           (STORAGE_UI_PARAM_BASE + 56)

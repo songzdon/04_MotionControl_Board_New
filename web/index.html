@@ -637,9 +637,11 @@ function renderTelemetry(o) {
   for (let i = 0; i < 3; i++) {
     const a = o.axes[i]; if (!a) continue;
     renderGauge(i, a.mms);
-    // 位置进度条：量程取归中距离 50mm
-    setBar('posBar' + i, a.mm / 50);
-    document.getElementById('posVal' + i).textContent = a.mm + ' mm';
+    // 位置进度条：量程 = 标定行程（原点 0 → 末端 end_pulse），未标定则空
+    const rng = a.rngmm || 0;
+    setBar('posBar' + i, rng > 0 ? a.mm / rng : 0);
+    document.getElementById('posVal' + i).textContent =
+      rng > 0 ? (a.mm + ' / ' + rng + ' mm') : (a.mm + ' mm (未标定)');
     setLed('homeLed' + i, HOME_LED[a.home] || '');
     document.getElementById('homeTxt' + i).textContent = '回零 ' + (HOME_NAMES[a.home] || '--');
     document.getElementById('pulse' + i).textContent = a.pulse + ' pulse';
@@ -783,13 +785,12 @@ function updateButtons(o) {
 }
 
 /* ==================== 参数 ==================== */
-/* 基础运动参数（save_params 批量保存，立即生效到 FSM） */
+/* 基础运动参数（save_params 批量保存，立即生效到 FSM）
+ * 注：原「归中距离0x0016」「开门到位位置0x001A」已随固件参数一并删除 */
 const PARAM_DEFS = [
-  { key: 'cd',   id: '0x0016', name: '归中距离',     unit: 'mm',    min: 10,   max: 1000 },
   { key: 'ds',   id: '0x0017', name: '开门速度',     unit: 'PPS',   min: 200,  max: 50000 },
   { key: 'dcs',  id: '0x0018', name: '关门速度',     unit: 'PPS',   min: 200,  max: 50000 },
   { key: 'acc',  id: '0x0019', name: '加减速度',     unit: 'PPS/s', min: 100,  max: 5000 },
-  { key: 'dop',  id: '0x001A', name: '开门到位位置', unit: 'mm',    min: 10,   max: 1000 },
   { key: 'cps',  id: '0x001B', name: '归中推出速度', unit: 'PPS',   min: 200,  max: 50000 },
   { key: 'hss',  id: '0x001C', name: '回零搜索速度', unit: 'PPS',   min: 200,  max: 50000 },
   { key: 'm1',   id: '0x0009', name: 'M1 最大速度',  unit: 'PPS',   min: 200,  max: 50000 },
@@ -919,8 +920,8 @@ function saveParams() {
   });
   if (vals.some(v => v === null)) return;
   /* M2/M3 并联驱动同一机构：最大速度必须一致，取较小值同时写入两轴（与固件一致） */
-  const m23 = Math.min(vals[8], vals[9]);
-  vals[8] = m23; vals[9] = m23;
+  const m23 = Math.min(vals[6], vals[7]);
+  vals[6] = m23; vals[7] = m23;
   document.getElementById('p_m2').value = m23;
   document.getElementById('p_m3').value = m23;
   send('save_params ' + vals.join(' '));

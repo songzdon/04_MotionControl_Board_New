@@ -181,10 +181,14 @@ void WebSerial_PushTelemetry(void)
         int64_t pulse = Alg_GetCurrentPulse(i);
         uint32_t pps = Alg_GetCurrentSpeed(i);
         AxisHomeState_t hs = Alg_GetAxisHomeState(i + 1);
-        ws_append(buf, sizeof(buf), &n, "%s{\"mm\":%ld,\"pulse\":%ld,\"mms\":%lu,\"pps\":%lu,\"home\":%d}",
+        /* 进度条量程：标定行程 = 原点(0) → 末端(end_pulse)，未标定时为 0 */
+        int64_t rng_mm = ws_pulse_to_mm((int64_t)Alg_CalibGetEndPulse(i + 1));
+        if (rng_mm < 0) rng_mm = 0;
+        ws_append(buf, sizeof(buf), &n, "%s{\"mm\":%ld,\"pulse\":%ld,\"mms\":%lu,\"pps\":%lu,\"home\":%d,\"rngmm\":%ld}",
                   i == 0 ? "" : ",",
                   (long)ws_pulse_to_mm(pulse), (long)pulse,
-                  (unsigned long)ws_pps_to_mms(pps), (unsigned long)pps, (int)hs);
+                  (unsigned long)ws_pps_to_mms(pps), (unsigned long)pps, (int)hs,
+                  (long)rng_mm);
     }
 
     ws_append(buf, sizeof(buf), &n, "],\"doors\":[");
@@ -230,19 +234,19 @@ void WebSerial_PushTelemetry(void)
     }
 }
 
-/* ==================== 参数帧（11 项运动参数，短名 key） ==================== */
+/* ==================== 参数帧（9 项运动参数，短名 key） ==================== */
 void WebSerial_PushParams(void)
 {
-    uint16_t cd, ds, dcs, acc, dop, cps, hss, m1, m2, m3;
+    uint16_t ds, dcs, acc, cps, hss, m1, m2, m3;
     uint8_t cdir;
-    DroneDoorFSM_GetMotionParams(&cd, &ds, &dcs, &acc, &dop, &cps, &hss);
+    DroneDoorFSM_GetMotionParams(&ds, &dcs, &acc, &cps, &hss);
     DroneDoorFSM_GetAxisMaxSpeeds(&m1, &m2, &m3);
     cdir = DroneDoorFSM_GetCenterDirection();
 
     char buf[256];
     snprintf(buf, sizeof(buf),
-             "{\"t\":\"params\",\"cd\":%u,\"ds\":%u,\"dcs\":%u,\"acc\":%u,\"dop\":%u,\"cps\":%u,\"hss\":%u,\"m1\":%u,\"m2\":%u,\"m3\":%u,\"cdir\":%u}",
-             cd, ds, dcs, acc, dop, cps, hss, m1, m2, m3, cdir);
+             "{\"t\":\"params\",\"ds\":%u,\"dcs\":%u,\"acc\":%u,\"cps\":%u,\"hss\":%u,\"m1\":%u,\"m2\":%u,\"m3\":%u,\"cdir\":%u}",
+             ds, dcs, acc, cps, hss, m1, m2, m3, cdir);
     WebSerial_SendLine(buf);
 }
 
@@ -335,48 +339,47 @@ static void WebSerial_SendAck(const char* cmd, bool ok, const char* msg)
 }
 
 /* ==================== save_params 命令 ==================== */
-/* save_params <cd> <ds> <dcs> <acc> <dop> <cps> <hss> <m1> <m2> <m3> <cdir> */
+/* save_params <ds> <dcs> <acc> <cps> <hss> <m1> <m2> <m3> <cdir>  （9 项）
+ * 注：原前两项 <cd>(归中距离) / <dop>(开门到位位置) 已随参数删除 */
 void WebSerial_SaveParams(int argc, char** argv)
 {
-    if (argc < 12) {
-        WebSerial_SendAck("save_params", false, "need 11 values");
+    if (argc < 10) {
+        WebSerial_SendAck("save_params", false, "need 9 values");
         return;
     }
 
-    uint16_t v[11];
-    for (int i = 0; i < 11; i++) {
+    uint16_t v[9];
+    for (int i = 0; i < 9; i++) {
         v[i] = (uint16_t)strtoul(argv[i + 1], NULL, 10);
     }
 
-    /* 范围校验（与屏幕 UI 一致） */
-    static const uint16_t minv[11] = {10, 200, 200, 100, 10, 200, 200, 200, 200, 200, 0};
-    static const uint16_t maxv[11] = {1000, 50000, 50000, 5000, 1000, 50000, 50000, 50000, 50000, 50000, 1};
-    for (int i = 0; i < 11; i++) {
+    /* 范围校验（与网页 UI 一致） */
+    static const uint16_t minv[9] = {200, 200, 100, 200, 200, 200, 200, 200, 0};
+    static const uint16_t maxv[9] = {50000, 50000, 5000, 50000, 50000, 50000, 50000, 50000, 1};
+    for (int i = 0; i < 9; i++) {
         if (v[i] < minv[i] || v[i] > maxv[i]) {
             WebSerial_SendAck("save_params", false, "value out of range");
             return;
         }
     }
 
-    DroneDoorFSM_SetMotionParams(v[0], v[1], v[2], v[3], v[4], v[5], v[6]);
-    DroneDoorFSM_SetCenterDirection((uint8_t)v[10]);
+    DroneDoorFSM_SetMotionParams(v[0], v[1], v[2], v[3], v[4]);
+    DroneDoorFSM_SetCenterDirection((uint8_t)v[8]);
     /* M2/M3 为并联驱动同一套门机构，最大速度必须一致：取两者较小值同时写入两轴 */
-    uint16_t m23 = (v[8] < v[9]) ? v[8] : v[9];
-    DroneDoorFSM_SetAxisMaxSpeeds(v[7], m23, m23);
+    uint16_t m23 = (v[6] < v[7]) ? v[6] : v[7];
+    DroneDoorFSM_SetAxisMaxSpeeds(v[5], m23, m23);
 
     /* 写 EEPROM（与 UI Save 一致） */
     StorageResult_t ok = STORAGE_OK;
     uint16_t val;
-    val = v[0];  if (ParamStorage_Write(PARAM_ID_CENTER_DISTANCE, &val, sizeof(val)) != STORAGE_OK) ok = STORAGE_ERROR;
-    val = v[1];  if (ParamStorage_Write(PARAM_ID_DOOR_SPEED, &val, sizeof(val)) != STORAGE_OK) ok = STORAGE_ERROR;
-    val = v[2];  if (ParamStorage_Write(PARAM_ID_DOOR_CLOSE_SPEED, &val, sizeof(val)) != STORAGE_OK) ok = STORAGE_ERROR;
-    val = v[3];  if (ParamStorage_Write(PARAM_ID_ACCELERATION, &val, sizeof(val)) != STORAGE_OK) ok = STORAGE_ERROR;
-    val = v[4];  if (ParamStorage_Write(PARAM_ID_DOOR_OPEN_POS, &val, sizeof(val)) != STORAGE_OK) ok = STORAGE_ERROR;
-    val = v[5];  if (ParamStorage_Write(PARAM_ID_CENTER_PUSH_SPEED, &val, sizeof(val)) != STORAGE_OK) ok = STORAGE_ERROR;
-    val = v[6];  if (ParamStorage_Write(PARAM_ID_HOME_SEARCH_SPEED, &val, sizeof(val)) != STORAGE_OK) ok = STORAGE_ERROR;
-    val = v[10]; if (ParamStorage_Write(PARAM_ID_CENTER_DIR, &val, sizeof(val)) != STORAGE_OK) ok = STORAGE_ERROR;
+    val = v[0];  if (ParamStorage_Write(PARAM_ID_DOOR_SPEED, &val, sizeof(val)) != STORAGE_OK) ok = STORAGE_ERROR;
+    val = v[1];  if (ParamStorage_Write(PARAM_ID_DOOR_CLOSE_SPEED, &val, sizeof(val)) != STORAGE_OK) ok = STORAGE_ERROR;
+    val = v[2];  if (ParamStorage_Write(PARAM_ID_ACCELERATION, &val, sizeof(val)) != STORAGE_OK) ok = STORAGE_ERROR;
+    val = v[3];  if (ParamStorage_Write(PARAM_ID_CENTER_PUSH_SPEED, &val, sizeof(val)) != STORAGE_OK) ok = STORAGE_ERROR;
+    val = v[4];  if (ParamStorage_Write(PARAM_ID_HOME_SEARCH_SPEED, &val, sizeof(val)) != STORAGE_OK) ok = STORAGE_ERROR;
+    val = v[8];  if (ParamStorage_Write(PARAM_ID_CENTER_DIR, &val, sizeof(val)) != STORAGE_OK) ok = STORAGE_ERROR;
     uint32_t mval;
-    mval = v[7]; if (ParamStorage_Write(PARAM_ID_MOTOR1_MAX_SPEED, &mval, sizeof(mval)) != STORAGE_OK) ok = STORAGE_ERROR;
+    mval = v[5]; if (ParamStorage_Write(PARAM_ID_MOTOR1_MAX_SPEED, &mval, sizeof(mval)) != STORAGE_OK) ok = STORAGE_ERROR;
     mval = m23;  if (ParamStorage_Write(PARAM_ID_MOTOR2_MAX_SPEED, &mval, sizeof(mval)) != STORAGE_OK) ok = STORAGE_ERROR;
     mval = m23;  if (ParamStorage_Write(PARAM_ID_MOTOR3_MAX_SPEED, &mval, sizeof(mval)) != STORAGE_OK) ok = STORAGE_ERROR;
 

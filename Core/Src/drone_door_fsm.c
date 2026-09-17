@@ -46,8 +46,6 @@ void DroneDoorFSM_Init(void)
     FSM_Context_t* c = FSM_GetContext();
 
     /* ---- 运动参数默认值 ---- */
-    c->home_target_mm = 50;
-    c->door_open_pos_mm = DOOR_OPEN_POS_MM;
     c->user_door_open_speed_pps  = DOOR_MOVE_SPEED_MM_S;
     c->user_door_close_speed_pps = DOOR_MOVE_SPEED_MM_S;
     c->user_door_accel_pps_s     = DOOR_ACCEL_DEFAULT;
@@ -57,11 +55,9 @@ void DroneDoorFSM_Init(void)
 
     /* ---- 从 EEPROM 加载用户参数 ---- */
     uint16_t val;
-    if (ParamStorage_Read(PARAM_ID_CENTER_DISTANCE, &val, sizeof(val)) == STORAGE_OK) c->home_target_mm = val;
     if (ParamStorage_Read(PARAM_ID_DOOR_SPEED,      &val, sizeof(val)) == STORAGE_OK) c->user_door_open_speed_pps = val;
     if (ParamStorage_Read(PARAM_ID_DOOR_CLOSE_SPEED,&val, sizeof(val)) == STORAGE_OK) c->user_door_close_speed_pps = val;
     if (ParamStorage_Read(PARAM_ID_ACCELERATION,    &val, sizeof(val)) == STORAGE_OK) c->user_door_accel_pps_s = val;
-    if (ParamStorage_Read(PARAM_ID_DOOR_OPEN_POS,   &val, sizeof(val)) == STORAGE_OK) c->door_open_pos_mm = val;
     if (ParamStorage_Read(PARAM_ID_CENTER_PUSH_SPEED,&val,sizeof(val)) == STORAGE_OK) c->center_push_speed_pps = val;
     if (ParamStorage_Read(PARAM_ID_HOME_SEARCH_SPEED,&val,sizeof(val)) == STORAGE_OK) c->home_search_speed_pps = val;
     if (ParamStorage_Read(PARAM_ID_CENTER_DIR,      &val, sizeof(val)) == STORAGE_OK) c->center_direction = (uint8_t)(val & 0x01);
@@ -262,38 +258,32 @@ bool DroneDoorFSM_CheckEmergencyStop(void)
 }
 
 /* ====================== 业务参数读写 ====================== */
-void DroneDoorFSM_SetMotionParams(uint16_t center_dist_mm, uint16_t open_speed_pps,
-                                   uint16_t close_speed_pps, uint16_t accel_pps_s,
-                                   uint16_t door_open_pos_mm, uint16_t center_push_speed_pps,
+void DroneDoorFSM_SetMotionParams(uint16_t open_speed_pps, uint16_t close_speed_pps,
+                                   uint16_t accel_pps_s, uint16_t center_push_speed_pps,
                                    uint16_t home_search_speed_pps)
 {
     FSM_Context_t* c = FSM_GetContext();
-    c->home_target_mm        = center_dist_mm;
     c->user_door_open_speed_pps  = open_speed_pps;
     c->user_door_close_speed_pps = close_speed_pps;
     c->user_door_accel_pps_s     = accel_pps_s;
-    c->door_open_pos_mm      = door_open_pos_mm;
     c->center_push_speed_pps = center_push_speed_pps;
     c->home_search_speed_pps = home_search_speed_pps;
     /* 注：center_push/home_search 速度已由归中自适应参数(Center_Freq_*)接管，
      *      此处仅保留字段以兼容 UI 读写 */
-    printf("Motion params updated: dist=%dmm, open=%dpps, close=%dpps, accel=%dpps/s, "
-           "open_pos=%dmm, push=%dpps, home=%dpps\r\n",
-           center_dist_mm, open_speed_pps, close_speed_pps, accel_pps_s,
-           door_open_pos_mm, center_push_speed_pps, home_search_speed_pps);
+    printf("Motion params updated: open=%dpps, close=%dpps, accel=%dpps/s, "
+           "push=%dpps, home=%dpps\r\n",
+           open_speed_pps, close_speed_pps, accel_pps_s,
+           center_push_speed_pps, home_search_speed_pps);
 }
 
-void DroneDoorFSM_GetMotionParams(uint16_t *center_dist_mm, uint16_t *open_speed_pps,
-                                   uint16_t *close_speed_pps, uint16_t *accel_pps_s,
-                                   uint16_t *door_open_pos_mm, uint16_t *center_push_speed_pps,
+void DroneDoorFSM_GetMotionParams(uint16_t *open_speed_pps, uint16_t *close_speed_pps,
+                                   uint16_t *accel_pps_s, uint16_t *center_push_speed_pps,
                                    uint16_t *home_search_speed_pps)
 {
     FSM_Context_t* c = FSM_GetContext();
-    if (center_dist_mm)     *center_dist_mm     = c->home_target_mm;
     if (open_speed_pps)     *open_speed_pps     = c->user_door_open_speed_pps;
     if (close_speed_pps)    *close_speed_pps    = c->user_door_close_speed_pps;
     if (accel_pps_s)        *accel_pps_s        = c->user_door_accel_pps_s;
-    if (door_open_pos_mm)   *door_open_pos_mm   = c->door_open_pos_mm;
     if (center_push_speed_pps) *center_push_speed_pps = c->center_push_speed_pps;
     if (home_search_speed_pps) *home_search_speed_pps = c->home_search_speed_pps;
 }

@@ -20,7 +20,8 @@ extern "C" {
 #define AXIS_DOOR_RIGHT_MOTOR   3U    // M3：右舱门电机
 
 /* ====================== 运动行程参数宏(mm) ====================== */
-#define DOOR_OPEN_POS_MM        10U
+/* 注：原 DOOR_OPEN_POS_MM(10mm 开门到位位置) 已删除 —— 属只存不用的死参数，
+ *     开门目标实际由标定原点(0)与关门末端(end_pulse)决定 */
 #define DOOR_CLOSE_POS_MM       0U
 
 /* ====================== 运动控制参数宏 ====================== */
@@ -126,32 +127,26 @@ void DroneDoorFSM_ClearFault(void);
 
 /**
  * @brief 设置用户运动参数（由UI Save调用）
- * @param center_dist_mm 归中行程 (mm)
  * @param open_speed_pps 开门速度 (PPS)
  * @param close_speed_pps 关门速度 (PPS)
  * @param accel_pps_s 加减速度 (PPS/s)
- * @param door_open_pos_mm 开门到位位置 (mm)
  * @param center_push_speed_pps 归中推出速度 (PPS)
  * @param home_search_speed_pps 归中回零速度 (PPS)
  */
-void DroneDoorFSM_SetMotionParams(uint16_t center_dist_mm, uint16_t open_speed_pps,
-                                   uint16_t close_speed_pps, uint16_t accel_pps_s,
-                                   uint16_t door_open_pos_mm, uint16_t center_push_speed_pps,
+void DroneDoorFSM_SetMotionParams(uint16_t open_speed_pps, uint16_t close_speed_pps,
+                                   uint16_t accel_pps_s, uint16_t center_push_speed_pps,
                                    uint16_t home_search_speed_pps);
 
 /**
  * @brief 读取用户运动参数（用于UI初始化或EEPROM加载）
- * @param center_dist_mm 输出-归中行程
  * @param open_speed_pps 输出-开门速度
  * @param close_speed_pps 输出-关门速度
  * @param accel_pps_s 输出-加减速度
- * @param door_open_pos_mm 输出-开门到位位置
  * @param center_push_speed_pps 输出-归中推出速度
  * @param home_search_speed_pps 输出-归中回零速度
  */
-void DroneDoorFSM_GetMotionParams(uint16_t *center_dist_mm, uint16_t *open_speed_pps,
-                                   uint16_t *close_speed_pps, uint16_t *accel_pps_s,
-                                   uint16_t *door_open_pos_mm, uint16_t *center_push_speed_pps,
+void DroneDoorFSM_GetMotionParams(uint16_t *open_speed_pps, uint16_t *close_speed_pps,
+                                   uint16_t *accel_pps_s, uint16_t *center_push_speed_pps,
                                    uint16_t *home_search_speed_pps);
 
 /**
