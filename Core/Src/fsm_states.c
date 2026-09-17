@@ -29,8 +29,16 @@
 #define AXIS_DOOR_LEFT_MOTOR  2U    /* M2：左舱门电机 */
 #define AXIS_DOOR_RIGHT_MOTOR 3U    /* M3：右舱门电机 */
 
-/* 运动超时 (ms) */
-#define FSM_MOVE_TIMEOUT_MS   60000U
+/* 运动超时 (ms)：
+ * 实际超时由 FSM_CalcDoorMoveTimeout() 按「行程 ÷ 速度」自适应计算，
+ * 本宏仅作为短行程/低速时的**下限值**。
+ * 背景：门轴行程约 44 万脉冲（≈1.1m），3000PPS 下单程需约 148s，
+ * 原先固定 60s 会必然误超时 → EVT_TIMEOUT → 进 FAULT。 */
+#define FSM_MOVE_TIMEOUT_MS        60000U
+/* 自适应超时余量：理论耗时 ×3/2 + 固定 10s */
+#define FSM_MOVE_TIMEOUT_SLACK_MS  10000U
+/* 自适应超时上限：10 分钟，防止参数异常导致永不超时 */
+#define FSM_MOVE_TIMEOUT_MAX_MS    600000U
 
 /* 硬件轴号 → 算法轴号(0-2) */
 #define HW_TO_ALG(hw)         ((hw) - 1U)
@@ -119,6 +127,42 @@ void FSM_Idle_Process(void)
     /* 空闲无动作 */
 }
 
+/* ===================== 门运动超时（自适应） ===================== */
+/**
+ * @brief  按实际行程与运行速度自适应计算门运动状态超时
+ * @param  targets 三轴目标脉冲数组（下标 = 算法轴号）
+ * @param  speed   本次运动速度 (PPS)
+ * @retval 超时时间 (ms)
+ * @note   行程取两门轴「当前运行位置 → 目标」距离的较大者（保守估计）；
+ *         超时 = 理论耗时 × 1.5 + 10s 固定余量，钳位到 [下限, 上限]。
+ *         自适应后改速度/改行程都不需要再调整超时常量，
+ *         同时避免超时设得过大导致真出故障时迟迟不报错。
+ */
+static uint32_t FSM_CalcDoorMoveTimeout(const int64_t targets[3], uint16_t speed)
+{
+    if (speed < ALG_MIN_SPEED) speed = (uint16_t)ALG_MIN_SPEED;
+
+    uint64_t max_dist = 0;
+    for (uint8_t hw = AXIS_DOOR_LEFT_MOTOR; hw <= AXIS_DOOR_RIGHT_MOTOR; hw++) {
+        uint8_t alg = HW_TO_ALG(hw);
+        int64_t d = targets[alg] - Alg_GetCurrentPulse(alg);
+        if (d < 0) d = -d;
+        if ((uint64_t)d > max_dist) max_dist = (uint64_t)d;
+    }
+    if (max_dist > 0xFFFFFFFFULL) max_dist = 0xFFFFFFFFULL;
+
+    /* 理论耗时(ms) = 距离 / 速度 × 1000；用 64 位中间量避免溢出 */
+    uint64_t ms = max_dist * 1000ULL / speed;
+    ms = ms * 3ULL / 2ULL + FSM_MOVE_TIMEOUT_SLACK_MS;
+
+    if (ms < FSM_MOVE_TIMEOUT_MS)     ms = FSM_MOVE_TIMEOUT_MS;
+    if (ms > FSM_MOVE_TIMEOUT_MAX_MS) ms = FSM_MOVE_TIMEOUT_MAX_MS;
+
+    LOG_FSM("Door move: dist=%lu pulses @ %u PPS -> timeout %lu ms",
+            (unsigned long)max_dist, (unsigned)speed, (unsigned long)ms);
+    return (uint32_t)ms;
+}
+
 /* ===================== DOOR_OPENING ===================== */
 static void FSM_StartDoorOpen(void)
 {
@@ -127,6 +171,8 @@ static void FSM_StartDoorOpen(void)
     /* 开门目标 = 门开到位位置（标定原点 home=0）；门从夹紧(end_pulse)反向回到 0 */
     targets[HW_TO_ALG(AXIS_DOOR_LEFT_MOTOR)]  = 0;
     targets[HW_TO_ALG(AXIS_DOOR_RIGHT_MOTOR)] = 0;
+    /* 超时按本次实际行程与速度自适应 */
+    c->state_timeout = FSM_CalcDoorMoveTimeout(targets, c->user_door_open_speed_pps);
     Alg_SyncMove(targets, c->user_door_open_speed_pps,
                  c->user_door_accel_pps_s, c->user_door_accel_pps_s);
     Log_MotionStart(AXIS_DOOR_LEFT_MOTOR, "OPEN", c->user_door_open_speed_pps, targets[HW_TO_ALG(AXIS_DOOR_LEFT_MOTOR)]);
@@ -136,12 +182,11 @@ static void FSM_StartDoorOpen(void)
 void FSM_DoorOpening_Enter(void)
 {
     FSM_Context_t* c = FSM_GetContext();
-    c->state_timeout = FSM_MOVE_TIMEOUT_MS;
     LOG_FSM("State: %s -> DOOR_OPENING, flow=%s",
             FSM_StateToString(c->previous_state),
             (c->flow_type == FLOW_TYPE_LANDING) ? "LANDING" :
             (c->flow_type == FLOW_TYPE_TAKEOFF) ? "TAKEOFF" : "UNKNOWN");
-    FSM_StartDoorOpen();
+    FSM_StartDoorOpen();   /* 内部按实际行程计算 state_timeout */
 }
 void FSM_DoorOpening_Exit(void)
 {
@@ -286,6 +331,8 @@ static void FSM_StartDoorClose(void)
     /* 关门目标 = 标定末端（门夹紧位置 end_pulse）；未标定退化为 0（靠夹紧传感器/位置到位） */
     targets[HW_TO_ALG(AXIS_DOOR_LEFT_MOTOR)]  = Alg_CalibGetEndPulse(AXIS_DOOR_LEFT_MOTOR);
     targets[HW_TO_ALG(AXIS_DOOR_RIGHT_MOTOR)] = Alg_CalibGetEndPulse(AXIS_DOOR_RIGHT_MOTOR);
+    /* 超时按本次实际行程与速度自适应 */
+    c->state_timeout = FSM_CalcDoorMoveTimeout(targets, c->user_door_close_speed_pps);
     Alg_SyncMove(targets, c->user_door_close_speed_pps,
                  c->user_door_accel_pps_s, c->user_door_accel_pps_s);
     Log_MotionStart(AXIS_DOOR_LEFT_MOTOR, "CLOSE", c->user_door_close_speed_pps, targets[HW_TO_ALG(AXIS_DOOR_LEFT_MOTOR)]);
@@ -295,10 +342,9 @@ static void FSM_StartDoorClose(void)
 void FSM_DoorClosing_Enter(void)
 {
     FSM_Context_t* c = FSM_GetContext();
-    c->state_timeout = FSM_MOVE_TIMEOUT_MS;
     LOG_FSM("State: %s -> DOOR_CLOSING",
             FSM_StateToString(c->previous_state));
-    FSM_StartDoorClose();
+    FSM_StartDoorClose();   /* 内部按实际行程计算 state_timeout */
 }
 void FSM_DoorClosing_Exit(void)
 {
