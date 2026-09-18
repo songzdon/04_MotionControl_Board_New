@@ -33,15 +33,25 @@ const FLOW_NAME = ['无', '降落', '起飞'];
 const C = {
   SCREW_Z: 1.45,        /* 两根门丝杠距中心的 Z 偏置 */
   SCREW_Y: 0.13,        /* 丝杠中心离地高度 */
-  CANOPY_Y: 0.95,       /* 舱盖板高度（关闭时） */
+  DECK_Y: 0.30,         /* 透明玻璃底板「下表面」高度：把三根丝杠/螺母整个盖在板下 */
+  DECK_T: 0.022,        /* 玻璃板厚度 */
+  DECK_HALF: 2.00,      /* 玻璃板半边长（4m×4m，正好盖住工作区） */
+  SLOT_PLATE: 0.11,     /* 归中推板驱动立柱的 Z 向行程槽半宽 */
+  SLOT_LINK: 0.13,      /* 舱盖螺母立柱的 X 向行程槽半宽 */
+  CANOPY_Y: 1.30,       /* 舱盖板高度（关闭时）：抬高，给玻璃板上的无人机留净空 */
   CANOPY_TRAVEL: 1.90,  /* 舱盖开门外移量 */
   PLATE_OPEN_Z: 1.95,   /* 推板完全张开时的 Z */
   PLATE_CLAMP_Z: 0.90,  /* 推板贴住无人机（桨叶/机臂外缘）时的 Z */
-  UAV_PAD_Y: 0.42,      /* 无人机落位后（机身中心）高度，起落架正好落在台面 */
+  PLATE_H: 0.56,        /* 推板高度 */
+  UAV_GEAR: 0.425,      /* 无人机起落架底 → 机身中心 的距离（模型实测，勿改） */
+  UAV_PAD_Y: 0,         /* 无人机落位后机身中心高度（下面按玻璃板面推导，勿手填） */
   UAV_HOVER_Y: 3.40,    /* 无人机悬停/升空高度（保证默认机位能拍进画面） */
   UAV_AWAY_X: 7.00,     /* 无人机飞离后的横向位置 */
   M1_NOMINAL_MM: 1300   /* 归中名义行程（未标定时的量程兜底） */
 };
+/* 推导量：玻璃板面（无人机就落在这个面上）→ 无人机机身中心高度 */
+C.DECK_TOP = C.DECK_Y + C.DECK_T;
+C.UAV_PAD_Y = C.DECK_TOP + C.UAV_GEAR;
 
 /* ---------------- 工具 ---------------- */
 const $id = (i) => document.getElementById(i);
@@ -93,6 +103,7 @@ function init() {
   scene.add(new THREE.AmbientLight(0xffffff, 0.18));
 
   buildGround();
+  buildDeck();          /* 透明玻璃底板（托住无人机 + 盖住丝杠） */
   buildScrews();
   buildCanopies();
   buildPlates();
@@ -156,19 +167,85 @@ function buildGround() {
   const cross2 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.01, 0.9), new THREE.MeshBasicMaterial({ color: 0x9fb0c6 }));
   cross1.position.y = cross2.position.y = 0.045; g.add(cross1); g.add(cross2);
 
-  /* 舱盖承重导轨：沿 X 铺在两根门丝杠外侧，两侧各伸 2.2m 供舱盖滑出 */
+  /* 舱盖承重导轨：沿 X 铺在两根门丝杠外侧，两侧各伸 2.2m 供舱盖滑出。
+     高度跟随舱盖（CANOPY_Y − 0.15，正好托住舱盖侧梁下沿）；
+     立柱刻意落在玻璃底板「之外」（|x| = 2.15 > 2.0），既不穿板也不挡板下机构 */
   const railMat = M(0xa8b5c6, { roughness: 0.5, metalness: 0.4 });
+  const railY = C.CANOPY_Y - 0.15;
   [C.SCREW_Z, -C.SCREW_Z].forEach(z => {
+    const rz = z + (z > 0 ? 0.37 : -0.37);
     const rail = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.08, 0.14), railMat);
-    rail.position.set(0, C.SCREW_Y + 0.67, z + (z > 0 ? 0.37 : -0.37));
+    rail.position.set(0, railY, rz);
     rail.castShadow = true; g.add(rail);
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, C.SCREW_Y + 0.67, 0.12), railMat);
-    post.position.set(0, (C.SCREW_Y + 0.67) / 2, z + (z > 0 ? 0.37 : -0.37));
-    g.add(post);
+    [1, -1].forEach(s => {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, railY, 0.12), railMat);
+      post.position.set(s * 2.15, railY / 2, rz);
+      post.castShadow = true; g.add(post);
+    });
   });
 
   scene.add(g);
   groups.ground = g;
+}
+
+/* ==========================================================================
+ * 1b. 透明玻璃底板：托住无人机 + 把三根丝杠整个盖在板下
+ *     板面开 6 条行程槽（归中推板立柱 2 条 + 舱盖螺母立柱 4 条），
+ *     板下丝杠/螺母全部透过玻璃可见；板面即无人机落位面。
+ * ========================================================================*/
+function buildDeck() {
+  const g = new THREE.Group();
+  const H = C.DECK_HALF, T = C.DECK_T, Y = C.DECK_Y;
+
+  /* 1) 玻璃板本体：4m×4m 平面轮廓 + 行程槽挖洞 */
+  const shape = new THREE.Shape();
+  shape.moveTo(-H, -H); shape.lineTo(H, -H); shape.lineTo(H, H); shape.lineTo(-H, H); shape.closePath();
+  const slot = (x0, z0, x1, z1) => {
+    const p = new THREE.Path();
+    p.moveTo(x0, z0); p.lineTo(x1, z0); p.lineTo(x1, z1); p.lineTo(x0, z1); p.closePath();
+    shape.holes.push(p);
+  };
+  /* 归中推板：推板本体在玻璃「面上」滑动，只有细立柱穿板 → 两条 Z 向窄槽 */
+  slot(-C.SLOT_PLATE, 0.74, C.SLOT_PLATE, H);
+  slot(-C.SLOT_PLATE, -H, C.SLOT_PLATE, -0.74);
+  /* 舱盖：丝杠螺母 → 立柱 → 舱盖，立柱穿板 → z = ±1.45 各开两段 X 向槽 */
+  [C.SCREW_Z, -C.SCREW_Z].forEach(z => {
+    slot(-H, z - C.SLOT_LINK, -0.82, z + C.SLOT_LINK);
+    slot(0.82, z - C.SLOT_LINK, H, z + C.SLOT_LINK);
+  });
+
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: T, bevelEnabled: false });
+  geo.rotateX(-Math.PI / 2);      /* 平面轮廓 → XZ 平面，厚度沿 +Y 向上挤出 */
+  const glassMat = new THREE.MeshPhysicalMaterial({
+    color: 0xa9cfe0, transparent: true, opacity: 0.26,
+    roughness: 0.06, metalness: 0.0, clearcoat: 1.0, clearcoatRoughness: 0.05,
+    reflectivity: 0.55
+  });
+  const glass = new THREE.Mesh(geo, glassMat);
+  glass.position.y = Y;           /* 板厚向上长，板面 = Y + T */
+  g.add(glass);
+
+  /* 2) 四周金属包边（成品玻璃板的安装框，兼作边界提示） */
+  const edgeMat = M(0x94a3b8, { roughness: 0.42, metalness: 0.55 });
+  const frameY = Y + T / 2;
+  [[0, H + 0.045, 2 * H + 0.18, 0.09], [0, -(H + 0.045), 2 * H + 0.18, 0.09]].forEach(p => {
+    const e = new THREE.Mesh(new THREE.BoxGeometry(p[2], 0.055, p[3]), edgeMat);
+    e.position.set(p[0], frameY, p[1]); e.castShadow = true; g.add(e);
+  });
+  [[H + 0.045, 0], [-(H + 0.045), 0]].forEach(p => {
+    const e = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.055, 2 * H + 0.18), edgeMat);
+    e.position.set(p[0], frameY, p[1]); e.castShadow = true; g.add(e);
+  });
+
+  /* 3) 四角支撑柱：把玻璃板架在底座上（落在四角，不挡板下丝杠） */
+  [[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(s => {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.11, Y, 0.11), edgeMat);
+    post.position.set(s[0] * (H - 0.07), Y / 2, s[1] * (H - 0.07));
+    post.castShadow = true; g.add(post);
+  });
+
+  scene.add(g);
+  groups.deck = { node: g, mat: glassMat };
 }
 
 /* ==========================================================================
@@ -294,14 +371,18 @@ function buildPlates() {
   const list = [];
   [-1, 1].forEach(sign => {
     const g = new THREE.Group();
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.52, 0.1), M(0x3b82f6, { metalness: 0.35, roughness: 0.45 }));
-    plate.position.y = 0.52; plate.castShadow = true; g.add(plate);
-    const pad = new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.44, 0.05), M(0x1f2937, { roughness: 0.95, metalness: 0.05 }));
-    pad.position.set(0, 0.52, -sign * 0.075); g.add(pad);   /* 硅胶垫朝内（贴合无人机） */
+    /* 推板本体在玻璃板「面上」滑动（底面正好压在板面），只有下方细立柱穿板走槽 */
+    const pBot = C.DECK_TOP, pMid = pBot + C.PLATE_H / 2;
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(1.1, C.PLATE_H, 0.1), M(0x3b82f6, { metalness: 0.35, roughness: 0.45 }));
+    plate.position.y = pMid; plate.castShadow = true; g.add(plate);
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(1.04, C.PLATE_H - 0.08, 0.05), M(0x1f2937, { roughness: 0.95, metalness: 0.05 }));
+    pad.position.set(0, pMid, -sign * 0.075); g.add(pad);   /* 硅胶垫朝内（贴合无人机） */
     const nut = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.2, 0.28), M(0xf59e0b, { metalness: 0.6, roughness: 0.35 }));
     nut.position.set(0, C.SCREW_Y, 0); nut.castShadow = true; g.add(nut);
-    const link = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.36, 0.15), M(0x64748b, { metalness: 0.6, roughness: 0.3 }));
-    link.position.set(0, C.SCREW_Y + 0.17, 0); link.castShadow = true; g.add(link);
+    /* 立柱：丝杠螺母 → 穿过玻璃行程槽 → 推板底面 */
+    const lTop = C.DECK_TOP + 0.03;
+    const link = new THREE.Mesh(new THREE.BoxGeometry(0.15, lTop - C.SCREW_Y, 0.15), M(0x64748b, { metalness: 0.6, roughness: 0.3 }));
+    link.position.set(0, (C.SCREW_Y + lTop) / 2, 0); link.castShadow = true; g.add(link);
     g.position.z = sign * C.PLATE_OPEN_Z;
     scene.add(g);
     list.push({ node: g, sign: sign });
@@ -372,8 +453,9 @@ function buildLabels() {
     { txt: 'motor3 左门', pos: new THREE.Vector3(-2.28, 0.72, -C.SCREW_Z) },
     { txt: 'left canopy 左舱盖', pos: new THREE.Vector3(-1, C.CANOPY_Y + 0.2, 0), dyn: 'canopyL' },
     { txt: 'right canopy 右舱盖', pos: new THREE.Vector3(1, C.CANOPY_Y + 0.2, 0), dyn: 'canopyR' },
-    { txt: 'centering push plate1', pos: new THREE.Vector3(0, 0.92, -1), dyn: 'plate1' },
-    { txt: 'centering push plate2', pos: new THREE.Vector3(0, 0.92, 1), dyn: 'plate2' },
+    { txt: 'glass deck 玻璃底板', pos: new THREE.Vector3(-1.35, C.DECK_TOP + 0.05, 2.02) },
+    { txt: 'centering push plate1', pos: new THREE.Vector3(0, C.DECK_TOP + 0.78, -1), dyn: 'plate1' },
+    { txt: 'centering push plate2', pos: new THREE.Vector3(0, C.DECK_TOP + 0.78, 1), dyn: 'plate2' },
     { txt: 'UAV 无人机', pos: new THREE.Vector3(0, 0.6, 0), dyn: 'uav' }
   ];
   labels = defs.map(d => {
@@ -434,7 +516,7 @@ function bindOrbit() {
 function applyCam() {
   const r = cam.dist, xz = Math.cos(cam.el) * r;
   camera.position.set(Math.sin(cam.az) * xz, Math.sin(cam.el) * r + 0.5, Math.cos(cam.az) * xz);
-  camera.lookAt(0, 0.85, 0);
+  camera.lookAt(0, C.CANOPY_Y * 0.72, 0);
 }
 function setView(name) {
   cam.view = name;
@@ -469,6 +551,8 @@ function applyObjects(dt, dDoor, dPush, t) {
     groups.canopies[0].mat.opacity = glassOpacity;
     groups.canopies[1].mat.opacity = glassOpacity;
   }
+  /* 玻璃底板跟同一个「透视」开关：关掉 → 板面几乎不透明，丝杠被完全盖住 */
+  if (groups.deck) groups.deck.mat.opacity = glassOpacity > 0.6 ? 0.80 : 0.26;
   /* 推板：张开位 → 向中心合拢夹紧 */
   if (groups.plates) {
     const z = lerp(C.PLATE_OPEN_Z, C.PLATE_CLAMP_Z, clamp(vis.push, 0, 1));

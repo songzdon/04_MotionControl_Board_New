@@ -312,10 +312,10 @@ main { max-width: 1240px; margin: 72px auto 0; padding: 16px; }
           <button id="btn3dDemo" onclick="window.S3&&S3.setDemo(!S3.isDemo())" title="不接串口也能完整播一遍降落/起飞">3D 演示</button>
           <button id="btn3dSpeed" onclick="window.S3&&S3.cycleSpeed()" title="演示播放速度 1x/2x/4x">1x</button>
           <button id="btn3dView" onclick="window.S3&&S3.cycleView()" title="斜俯 / 正视 / 平视 / 俯视 / 侧视">视角: 斜俯</button>
-          <button id="btn3dGlass" onclick="window.S3&&S3.cycleGlass()" title="舱盖半透明 / 实心">透视: 开</button>
+          <button id="btn3dGlass" onclick="window.S3&&S3.cycleGlass()" title="舱盖 / 玻璃底板 透视 / 实心（关=丝杠被完全盖住）">透视: 开</button>
         </div>
       </div>
-      <div class="hint">鼠标拖拽旋转 · 滚轮缩放。舱盖与归中推板由真机遥测位置硬联动（按标定行程 mm 换算）；无人机升降不在本板遥测内，按流程阶段模拟。</div>
+      <div class="hint">鼠标拖拽旋转 · 滚轮缩放。舱盖与归中推板由真机遥测位置硬联动（按标定行程 mm 换算）；透明玻璃底板托起无人机、丝杠盖在板下（可透视）；无人机升降不在本板遥测内，按流程阶段模拟。</div>
     </div>
 
     <!-- 状态总览（大 LED） -->
