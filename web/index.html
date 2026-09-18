@@ -681,23 +681,48 @@ function calcFlow(state, flowType, homed) {
   let l = [PENDING, PENDING, PENDING, PENDING, PENDING];
   let t = [PENDING, PENDING, PENDING];
   let hint = '';
+
+  /* 只有当前流程类型对应的那一列参与渲染，另一列整列保持 PENDING（灰色）。
+   * flowType: 0=NONE, 1=LANDING, 2=TAKEOFF（对应固件 FlowType_t）。
+   * 开门/关门虽然是两条流程共用的动作，也只点亮当前流程那一列。 */
+  const isLanding = (flowType === 1);
+  const isTakeoff = (flowType === 2);
+
   switch (state) {
     case ST.DOOR_OPENING:
-      l[0] = RUN; t[0] = RUN; hint = '开门中...'; break;
+      if (isLanding)      l[0] = RUN;
+      else if (isTakeoff) t[0] = RUN;
+      hint = '开门中...';
+      break;
     case ST.DOOR_OPEN_WAIT:
-      l[0] = DONE; t[0] = DONE;
-      if (flowType === 1) { l[1] = WAIT; hint = '等待归中指令（点「归中指令」）'; }
-      else { t[1] = WAIT; hint = '等待起飞确认（点「起飞确认」）'; }
+      if (isLanding) {
+        l[0] = DONE; l[1] = WAIT;
+        hint = '等待归中指令（点「归中指令」）';
+      } else if (isTakeoff) {
+        t[0] = DONE; t[1] = WAIT;
+        hint = '等待起飞确认（点「起飞确认」）';
+      }
       break;
     case ST.HOME_CENTERING:
-      l[0] = DONE; l[1] = DONE; l[2] = RUN; hint = '归中中...'; break;
+      if (isLanding) { l[0] = DONE; l[1] = DONE; l[2] = RUN; }
+      hint = '归中中...';
+      break;
     case ST.HOME_ACK_WAIT:
-      l[0] = DONE; l[1] = DONE; l[2] = DONE; l[3] = WAIT; hint = '等待归中确认（点「归中确认」）'; break;
+      if (isLanding) { l[0] = DONE; l[1] = DONE; l[2] = DONE; l[3] = WAIT; }
+      hint = '等待归中确认（点「归中确认」）';
+      break;
     case ST.HOME_FAILED_WAIT:
-      l[0] = DONE; l[1] = DONE; l[2] = WAIT; hint = '归中失败，可重试归中或关门'; break;
+      if (isLanding) { l[0] = DONE; l[1] = DONE; l[2] = WAIT; }
+      hint = '归中失败，可重试归中或关门';
+      break;
     case ST.DOOR_CLOSING:
-      l[0] = DONE; l[1] = DONE; l[2] = DONE; l[3] = DONE; l[4] = RUN;
-      t[0] = DONE; t[1] = DONE; t[2] = RUN; hint = '关门中...'; break;
+      if (isLanding) {
+        l[0] = DONE; l[1] = DONE; l[2] = DONE; l[3] = DONE; l[4] = RUN;
+      } else if (isTakeoff) {
+        t[0] = DONE; t[1] = DONE; t[2] = RUN;
+      }
+      hint = '关门中...';
+      break;
     case ST.FAULT:
       hint = '故障状态，请先清故障'; break;
     case ST.IDLE:
