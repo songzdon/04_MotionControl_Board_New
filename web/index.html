@@ -358,16 +358,6 @@ main { max-width: 1240px; margin: 72px auto 0; padding: 16px; }
       <div class="sensors" id="gpioOut"></div>
     </div>
 
-    <!-- 参数 -->
-    <div class="card" style="grid-column: span 2">
-      <h2>运动参数</h2>
-      <div class="params" id="paramsBox"></div>
-      <div class="params-actions">
-        <button onclick="send('list_params')">读取</button>
-        <button class="primary" onclick="saveParams()">保存到设备</button>
-      </div>
-    </div>
-
     <!-- 高级参数（全部可调参数） -->
     <div class="card" style="grid-column: span 2">
       <h2>高级参数 · 全部可调参数</h2>
@@ -541,7 +531,7 @@ function handleLine(line) {
   switch (o.t) {
     case 'hello': addLog('SYS', '设备在线: ' + o.name + ' v' + o.version); break;
     case 'telemetry': queueTelemetry(o); break;
-    case 'params': renderParams(o); break;
+    /* 'params' 帧已不再由网页消费：参数卡已并入「高级参数」，改由「读取全部参数」手动拉取 */
     case 'params_all': fillAllParams(o); break;
     case 'log': addLog(o.level || 'INFO', o.msg, o.module); break;
     case 'ack': addLog(o.ok ? 'INFO' : 'ERR', '[' + o.cmd + '] ' + o.msg); break;
@@ -785,20 +775,6 @@ function updateButtons(o) {
 }
 
 /* ==================== 参数 ==================== */
-/* 基础运动参数（save_params 批量保存，立即生效到 FSM）
- * 注：原「归中距离0x0016」「开门到位位置0x001A」已随固件参数一并删除 */
-const PARAM_DEFS = [
-  { key: 'ds',   id: '0x0017', name: '开门速度',     unit: 'PPS',   min: 200,  max: 50000 },
-  { key: 'dcs',  id: '0x0018', name: '关门速度',     unit: 'PPS',   min: 200,  max: 50000 },
-  { key: 'acc',  id: '0x0019', name: '加减速度',     unit: 'PPS/s', min: 100,  max: 5000 },
-  { key: 'cps',  id: '0x001B', name: '归中推出速度', unit: 'PPS',   min: 200,  max: 50000 },
-  { key: 'hss',  id: '0x001C', name: '回零搜索速度', unit: 'PPS',   min: 200,  max: 50000 },
-  { key: 'm1',   id: '0x0009', name: 'M1 最大速度',  unit: 'PPS',   min: 200,  max: 50000 },
-  { key: 'm2',   id: '0x000A', name: 'M2 最大速度',  unit: 'PPS',   min: 200,  max: 50000 },
-  { key: 'm3',   id: '0x000B', name: 'M3 最大速度',  unit: 'PPS',   min: 200,  max: 50000 },
-  { key: 'cdir', id: '0x001D', name: '归中推出方向', unit: '0/1',   min: 0,    max: 1 },
-];
-
 function hexId(v) { return '0x' + v.toString(16).toUpperCase().padStart(4, '0'); }
 /* 标定结果（三轴同构 4 项）
  * 注：标定速度/加速度已不再独立保存 —— 统一复用业务运动参数（开门/关门速度、加减速度） */
@@ -811,6 +787,19 @@ function calibParams(m) { return [
 
 /* 高级参数分组（param_set 逐个保存，写 EEPROM） */
 const ADV_GROUPS = [
+  /* 运动参数：原独立「运动参数卡」已并入此处统一管理。
+   * 开门/关门速度同时是标定/回零路径的速度来源（固件注入），改完立即生效。 */
+  { title: '运动参数', params: [
+    { id: '0x0017', name: '开门速度',     unit: 'PPS',   min: 200, max: 50000 },
+    { id: '0x0018', name: '关门速度',     unit: 'PPS',   min: 200, max: 50000 },
+    { id: '0x0019', name: '加减速度',     unit: 'PPS/s', min: 100, max: 5000 },
+    { id: '0x001B', name: '归中推出速度', unit: 'PPS',   min: 200, max: 50000 },
+    { id: '0x001C', name: '回零搜索速度', unit: 'PPS',   min: 200, max: 50000 },
+    { id: '0x0009', name: 'M1 最大速度',  unit: 'PPS',   min: 200, max: 50000 },
+    { id: '0x000A', name: 'M2 最大速度',  unit: 'PPS',   min: 200, max: 50000 },
+    { id: '0x000B', name: 'M3 最大速度',  unit: 'PPS',   min: 200, max: 50000 },
+    { id: '0x001D', name: '归中推出方向', unit: '0/1',   min: 0,   max: 1 },
+  ]},
   { title: '标定参数 · M1', params: calibParams(1) },
   { title: '标定参数 · M2', params: calibParams(2) },
   { title: '标定参数 · M3', params: calibParams(3) },
@@ -857,19 +846,14 @@ const ADV_GROUPS = [
 
 function advId(hex) { return hex.replace('0x', ''); }
 
-function buildParamsBox() {
-  document.getElementById('paramsBox').innerHTML = PARAM_DEFS.map(p =>
-    `<div class="param"><label>${p.name}</label><div class="wrap"><input id="p_${p.key}" type="number" min="${p.min}" max="${p.max}" value="0" oninput="validateParam(this)"><span class="unit">${p.unit}</span></div></div>`
-  ).join('');
-}
-buildParamsBox();
-
 function buildAdvParams() {
   const box = document.getElementById('advParamsBox');
   box.innerHTML = ADV_GROUPS.map((g, gi) => {
     /* M2/M3 并联驱动同一套门机构，固件会把配对参数镜像到另一轴 */
     let syncHint = '';
-    if (g.title.indexOf('· M2') >= 0 || g.title.indexOf('· M3') >= 0) {
+    if (g.title === '运动参数') {
+      syncHint = '<div class="hint">开门/关门速度同时是标定与回零路径的速度来源（改完立即生效）；M2/M3 最大速度取两者较小值同步到两轴</div>';
+    } else if (g.title.indexOf('· M2') >= 0 || g.title.indexOf('· M3') >= 0) {
       syncHint = '<div class="hint">M2/M3 并联驱动同一机构：保存时固件会同时写入另一轴，两轴 4 项保持完全一致（无需分别保存）</div>';
     } else if (g.title === '系统与电机') {
       syncHint = '<div class="hint">M2/M3 默认速度・默认方向・最大速度・加速度会自动同步到另一轴（最大速度取两者较小值）</div>';
@@ -890,38 +874,13 @@ function buildAdvParams() {
 }
 buildAdvParams();
 
-function validateParam(el) {
-  const p = PARAM_DEFS.find(x => 'p_' + x.key === el.id);
-  if (!p) return;
-  const v = parseInt(el.value, 10);
-  el.classList.toggle('invalid', isNaN(v) || v < p.min || v > p.max);
-}
-function renderParams(o) {
-  PARAM_DEFS.forEach(p => { const el = document.getElementById('p_' + p.key); if (el && o[p.key] !== undefined) el.value = o[p.key]; });
-}
 /* 填充全部参数（params_all 帧，key 为十六进制 id） */
 function fillAllParams(o) {
   const map = o.p || {};
-  PARAM_DEFS.forEach(p => { const el = document.getElementById('p_' + p.key); if (el && map[p.id] !== undefined) el.value = map[p.id]; });
   ADV_GROUPS.forEach(g => g.params.forEach(p => {
     const el = document.getElementById('a_' + advId(p.id));
     if (el && map[p.id] !== undefined) el.value = map[p.id];
   }));
-}
-function saveParams() {
-  const vals = PARAM_DEFS.map(p => {
-    const el = document.getElementById('p_' + p.key);
-    const v = parseInt(el.value, 10);
-    if (isNaN(v) || v < p.min || v > p.max) { el.classList.add('invalid'); addLog('ERR', '参数 ' + p.name + ' 超出范围 [' + p.min + ',' + p.max + ']'); return null; }
-    return v;
-  });
-  if (vals.some(v => v === null)) return;
-  /* M2/M3 并联驱动同一机构：最大速度必须一致，取较小值同时写入两轴（与固件一致） */
-  const m23 = Math.min(vals[6], vals[7]);
-  vals[6] = m23; vals[7] = m23;
-  document.getElementById('p_m2').value = m23;
-  document.getElementById('p_m3').value = m23;
-  send('save_params ' + vals.join(' '));
 }
 function saveGroup(gi) {
   const g = ADV_GROUPS[gi];
@@ -933,6 +892,11 @@ function saveGroup(gi) {
     else el.classList.remove('invalid');
   });
   if (!ok) return;
+  /* 运动参数组：M2/M3 最大速度必须一致，先取较小值对齐两轴再发送 */
+  if (g.title === '运动参数') {
+    const e2 = document.getElementById('a_000A'), e3 = document.getElementById('a_000B');
+    if (e2 && e3) { const v = Math.min(+e2.value, +e3.value); e2.value = v; e3.value = v; }
+  }
   g.params.forEach(p => {
     const el = document.getElementById('a_' + advId(p.id));
     send('param_set ' + p.id + ' ' + el.value);

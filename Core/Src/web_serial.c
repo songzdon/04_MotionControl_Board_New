@@ -31,7 +31,6 @@ static volatile uint16_t ws_tx_head = 0;   /* 生产者写 */
 static volatile uint16_t ws_tx_tail = 0;   /* 消费者(中断)读 */
 
 static uint32_t s_boot_tick = 0;
-static uint32_t s_frame_cnt = 0;
 
 static void WebSerial_SendLine(const char* line);
 static void WebSerial_SendAck(const char* cmd, bool ok, const char* msg);
@@ -227,14 +226,11 @@ void WebSerial_PushTelemetry(void)
     }
     ws_append(buf, sizeof(buf), &n, "}}");
     WebSerial_SendLine(buf);
-
-    /* 每 10 帧(1s)顺带推送一次参数 */
-    if ((++s_frame_cnt % 10) == 0) {
-        WebSerial_PushParams();
-    }
 }
 
 /* ==================== 参数帧（9 项运动参数，短名 key） ==================== */
+/* 注：参数帧不再随遥测周期推送（网页参数卡已并入「高级参数」，
+ * 由 list_params 手动拉取）；本函数保留供 get_params / save_params 命令使用。 */
 void WebSerial_PushParams(void)
 {
     uint16_t ds, dcs, acc, cps, hss, m1, m2, m3;
@@ -392,6 +388,5 @@ void WebSerial_Init(void)
 {
     ws_tx_head = ws_tx_tail = 0;
     s_boot_tick = HAL_GetTick();
-    s_frame_cnt = 0;
     WebSerial_SendLine("{\"t\":\"hello\",\"name\":\"drone-nest\",\"version\":\"1.0\"}");
 }

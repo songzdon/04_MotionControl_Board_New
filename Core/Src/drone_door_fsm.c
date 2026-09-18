@@ -288,24 +288,40 @@ void DroneDoorFSM_SetMotionParams(uint16_t open_speed_pps, uint16_t close_speed_
 }
 
 /**
- * @brief  从 Flash 重新加载业务运动参数（开门/关门速度、加减速度）并立即生效
+ * @brief  从 Flash 重新加载全部「运动参数」并立即生效
  * @note   供 param_set 直接改写 Flash 后调用（无需重启）；
  *         同时把新速度注入标定/回零路径，保证两者一致。
+ *         覆盖：开门/关门速度、加减速度、归中推出速度、回零搜索速度、各轴最大速度。
  */
 void DroneDoorFSM_ReloadMotionParams(void)
 {
     FSM_Context_t* c = FSM_GetContext();
     uint16_t val;
+    uint32_t v32;
 
     if (ParamStorage_Read(PARAM_ID_DOOR_SPEED,       &val, sizeof(val)) == STORAGE_OK) c->user_door_open_speed_pps  = val;
     if (ParamStorage_Read(PARAM_ID_DOOR_CLOSE_SPEED, &val, sizeof(val)) == STORAGE_OK) c->user_door_close_speed_pps = val;
     if (ParamStorage_Read(PARAM_ID_ACCELERATION,     &val, sizeof(val)) == STORAGE_OK) c->user_door_accel_pps_s     = val;
+    if (ParamStorage_Read(PARAM_ID_CENTER_PUSH_SPEED,&val, sizeof(val)) == STORAGE_OK) c->center_push_speed_pps     = val;
+    if (ParamStorage_Read(PARAM_ID_HOME_SEARCH_SPEED,&val, sizeof(val)) == STORAGE_OK) c->home_search_speed_pps     = val;
+
+    /* 各轴最大速度：同步刷新算法层限速（M2/M3 一致性由 param_set 的镜像写入保证） */
+    for (uint8_t a = 0; a < 3; a++) {
+        uint16_t id = (uint16_t)(PARAM_ID_MOTOR1_MAX_SPEED + a);
+        if (ParamStorage_Read(id, &v32, sizeof(v32)) == STORAGE_OK) {
+            c->motor_max_speed[a] = (uint16_t)v32;
+            Alg_SetAxisMaxSpeed(a, v32);
+        }
+    }
 
     Alg_SetCalibMotionParams(c->user_door_open_speed_pps,
                              c->user_door_close_speed_pps,
                              c->user_door_accel_pps_s);
-    printf("Motion params reloaded: open=%upps, close=%upps, accel=%upps/s\r\n",
-           c->user_door_open_speed_pps, c->user_door_close_speed_pps, c->user_door_accel_pps_s);
+    printf("Motion params reloaded: open=%upps, close=%upps, accel=%upps/s, "
+           "push=%upps, home=%upps, max=%u/%u/%u\r\n",
+           c->user_door_open_speed_pps, c->user_door_close_speed_pps, c->user_door_accel_pps_s,
+           c->center_push_speed_pps, c->home_search_speed_pps,
+           c->motor_max_speed[0], c->motor_max_speed[1], c->motor_max_speed[2]);
 }
 
 void DroneDoorFSM_GetMotionParams(uint16_t *open_speed_pps, uint16_t *close_speed_pps,
