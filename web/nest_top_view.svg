@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 700" width="1020" height="1050" font-family="system-ui, 'Microsoft YaHei', sans-serif">
+<title>无人机机巢机械结构 · 俯视线框图（Top View）</title>
+<desc>4m×4m 机巢俯视图：两根门丝杠沿 X 向平行布置（motor2 / motor3），归中丝杠（motor1）垂直于门丝杠，左右舱盖对开，两块归中推板向中心合拢。</desc>
+<rect x="0" y="0" width="680" height="700" fill="#ffffff"/>
+<text x="40" y="56" font-size="15" font-weight="500" fill="#111">无人机机巢机械结构 · 俯视线框图（Top View）</text>
+<text x="40" y="78" font-size="12" fill="#333">4 m × 4 m ｜ 三根双向丝杠（左旋 2 m + 右旋 2 m）装于地面 ｜ 左右舱盖对开 + 归中双推板</text>
+<rect x="120" y="160" width="400" height="400" fill="none" stroke="#000" stroke-width="1.4"/>
+<rect x="120" y="160" width="200" height="400" fill="none" stroke="#000" stroke-width="1" stroke-dasharray="7 5"/>
+<rect x="320" y="160" width="200" height="400" fill="none" stroke="#000" stroke-width="1" stroke-dasharray="7 5"/>
+<line x1="120" y1="215" x2="520" y2="215" stroke="#000" stroke-width="2"/>
+<line x1="120" y1="505" x2="520" y2="505" stroke="#000" stroke-width="2"/>
+<line x1="320" y1="160" x2="320" y2="560" stroke="#000" stroke-width="2"/>
+<path d="M130 210l8 10M150 210l8 10M170 210l8 10M190 210l8 10M210 210l8 10M230 210l8 10M250 210l8 10M270 210l8 10M290 210l8 10M310 210l8 10" fill="none" stroke="#000" stroke-width="0.8"/>
+<path d="M330 220l8-10M350 220l8-10M370 220l8-10M390 220l8-10M410 220l8-10M430 220l8-10M450 220l8-10M470 220l8-10M490 220l8-10M510 220l8-10" fill="none" stroke="#000" stroke-width="0.8"/>
+<path d="M130 500l8 10M150 500l8 10M170 500l8 10M190 500l8 10M210 500l8 10M230 500l8 10M250 500l8 10M270 500l8 10M290 500l8 10M310 500l8 10" fill="none" stroke="#000" stroke-width="0.8"/>
+<path d="M330 510l8-10M350 510l8-10M370 510l8-10M390 510l8-10M410 510l8-10M430 510l8-10M450 510l8-10M470 510l8-10M490 510l8-10M510 510l8-10" fill="none" stroke="#000" stroke-width="0.8"/>
+<path d="M315 170l10 8M315 190l10 8M315 210l10 8M315 230l10 8M315 250l10 8M315 270l10 8M315 290l10 8M315 310l10 8M315 330l10 8M315 350l10 8" fill="none" stroke="#000" stroke-width="0.8"/>
+<path d="M325 370l-10 8M325 390l-10 8M325 410l-10 8M325 430l-10 8M325 450l-10 8M325 470l-10 8M325 490l-10 8M325 510l-10 8M325 530l-10 8M325 550l-10 8" fill="none" stroke="#000" stroke-width="0.8"/>
+<circle cx="320" cy="215" r="3" fill="none" stroke="#000" stroke-width="1"/>
+<circle cx="320" cy="505" r="3" fill="none" stroke="#000" stroke-width="1"/>
+<circle cx="320" cy="360" r="3" fill="none" stroke="#000" stroke-width="1"/>
+<rect x="90" y="203" width="28" height="24" fill="none" stroke="#000" stroke-width="1.2"/>
+<text x="104" y="220" font-size="11" fill="#111" text-anchor="middle" dominant-baseline="central">M3</text>
+<text x="104" y="196" font-size="11" fill="#111" text-anchor="middle">motor3</text>
+<rect x="90" y="493" width="28" height="24" fill="none" stroke="#000" stroke-width="1.2"/>
+<text x="104" y="510" font-size="11" fill="#111" text-anchor="middle" dominant-baseline="central">M2</text>
+<text x="104" y="486" font-size="11" fill="#111" text-anchor="middle">motor2</text>
+<rect x="306" y="134" width="28" height="24" fill="none" stroke="#000" stroke-width="1.2"/>
+<text x="320" y="150" font-size="11" fill="#111" text-anchor="middle" dominant-baseline="central">M1</text>
+<text x="320" y="126" font-size="11" fill="#111" text-anchor="middle">motor1</text>
+<rect x="211" y="208" width="18" height="14" fill="none" stroke="#000" stroke-width="1.2"/>
+<text x="220" y="215" font-size="11" fill="#111" text-anchor="middle" dominant-baseline="central">N</text>
+<rect x="411" y="208" width="18" height="14" fill="none" stroke="#000" stroke-width="1.2"/>
+<text x="420" y="215" font-size="11" fill="#111" text-anchor="middle" dominant-baseline="central">N</text>
+<rect x="211" y="498" width="18" height="14" fill="none" stroke="#000" stroke-width="1.2"/>
+<text x="220" y="505" font-size="11" fill="#111" text-anchor="middle" dominant-baseline="central">N</text>
+<rect x="411" y="498" width="18" height="14" fill="none" stroke="#000" stroke-width="1.2"/>
+<text x="420" y="505" font-size="11" fill="#111" text-anchor="middle" dominant-baseline="central">N</text>
+<rect x="265" y="255" width="110" height="10" fill="none" stroke="#000" stroke-width="1.4"/>
+<rect x="265" y="455" width="110" height="10" fill="none" stroke="#000" stroke-width="1.4"/>
+<circle cx="320" cy="360" r="14" fill="none" stroke="#000" stroke-width="1" stroke-dasharray="4 3"/>
+<circle cx="270" cy="310" r="15" fill="none" stroke="#000" stroke-width="1" stroke-dasharray="4 3"/>
+<circle cx="370" cy="310" r="15" fill="none" stroke="#000" stroke-width="1" stroke-dasharray="4 3"/>
+<circle cx="270" cy="410" r="15" fill="none" stroke="#000" stroke-width="1" stroke-dasharray="4 3"/>
+<circle cx="370" cy="410" r="15" fill="none" stroke="#000" stroke-width="1" stroke-dasharray="4 3"/>
+<path d="M320 360L270 310M320 360L370 310M320 360L270 410M320 360L370 410" fill="none" stroke="#000" stroke-width="1" stroke-dasharray="4 3"/>
+<path d="M170 140h110" fill="none" stroke="#000" stroke-width="1.2"/>
+<path d="M272 135l9 5-9 5M178 135l-9 5 9 5" fill="none" stroke="#000" stroke-width="1.2"/>
+<path d="M360 140h110" fill="none" stroke="#000" stroke-width="1.2"/>
+<path d="M462 135l9 5-9 5M368 135l-9 5 9 5" fill="none" stroke="#000" stroke-width="1.2"/>
+<path d="M320 246v-16" fill="none" stroke="#000" stroke-width="1.2"/>
+<path d="M315 236l5 10 5-10" fill="none" stroke="#000" stroke-width="1.2"/>
+<path d="M320 474v16" fill="none" stroke="#000" stroke-width="1.2"/>
+<path d="M315 484l5-10 5 10" fill="none" stroke="#000" stroke-width="1.2"/>
+<text x="215" y="190" font-size="12" font-weight="500" fill="#111" text-anchor="middle">left canopy（左舱盖）</text>
+<text x="425" y="190" font-size="12" font-weight="500" fill="#111" text-anchor="middle">right canopy（右舱盖）</text>
+<text x="200" y="205" font-size="11" fill="#333" text-anchor="middle">RH</text>
+<text x="440" y="205" font-size="11" fill="#333" text-anchor="middle">LH</text>
+<text x="200" y="495" font-size="11" fill="#333" text-anchor="middle">RH</text>
+<text x="440" y="495" font-size="11" fill="#333" text-anchor="middle">LH</text>
+<text x="255" y="264" font-size="11" fill="#111" text-anchor="end">centering push plate1</text>
+<text x="255" y="464" font-size="11" fill="#111" text-anchor="end">centering push plate2</text>
+<line x1="120" y1="590" x2="520" y2="590" stroke="#000" stroke-width="0.6"/>
+<line x1="120" y1="584" x2="120" y2="596" stroke="#000" stroke-width="0.6"/>
+<line x1="320" y1="584" x2="320" y2="596" stroke="#000" stroke-width="0.6"/>
+<line x1="520" y1="584" x2="520" y2="596" stroke="#000" stroke-width="0.6"/>
+<text x="220" y="580" font-size="11" fill="#333" text-anchor="middle">2 m</text>
+<text x="420" y="580" font-size="11" fill="#333" text-anchor="middle">2 m</text>
+<line x1="120" y1="618" x2="520" y2="618" stroke="#000" stroke-width="0.6"/>
+<path d="M512 613l9 5-9 5M128 613l-9 5 9 5" fill="none" stroke="#000" stroke-width="0.6"/>
+<text x="320" y="608" font-size="11" fill="#333" text-anchor="middle">overall 4 m（4000 mm）</text>
+<line x1="545" y1="160" x2="545" y2="560" stroke="#000" stroke-width="0.6"/>
+<path d="M540 168l5-9 5 9M540 552l5 9 5-9" fill="none" stroke="#000" stroke-width="0.6"/>
+<text x="556" y="362" font-size="11" fill="#333">4 m</text>
+<text x="40" y="650" font-size="11" fill="#333">图例：实线 = 地面丝杠（斜线方向 = 旋向，RH/LH 段各 2 m）｜ 虚线 = 上方舱盖投影</text>
+<text x="40" y="674" font-size="11" fill="#333">N = 螺母，每扇舱盖由两根丝杠上各 1 个螺母刚性连接 ｜ 虚线圆 = X 型四旋翼 ｜ 双向箭头 = 运动方向</text>
+</svg>
