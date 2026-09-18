@@ -127,9 +127,16 @@ static bool s_m1_home_dir = false;
 /* 标定/回零路径的运动参数（由 drone_door_fsm 通过 Alg_SetCalibMotionParams 注入）：
  * 直接复用业务流程的运动速度，保证“标定时的机械行为 = 业务时的机械行为”，
  * 避免“标定 5000 / 业务 3000”这类不一致导致标定出的坐标不可信。 */
-static uint16_t s_calib_to_origin_pps = 3000;   /* 往原点(开门位)方向 = 开门速度 0x0017 */
-static uint16_t s_calib_to_end_pps    = 3000;   /* 往末端(夹紧位)方向 = 关门速度 0x0018 */
-static uint16_t s_calib_accel_pps     = 1000;   /* 加减速度 0x0019 */
+static uint16_t s_calib_to_origin_pps = 3000;   /* 门轴组：往原点(开门位)方向 = 开门速度 0x0017 */
+static uint16_t s_calib_to_end_pps    = 3000;   /* 门轴组：往末端(夹紧位)方向 = 关门速度 0x0018 */
+static uint16_t s_calib_accel_pps     = 1000;   /* 门轴组：加减速度 0x0019 */
+
+/* M1 归中轴标定/回零的搜索速度与加速度（独立于门轴）：
+ * 复用归中自适应参数 Center_Freq_High(0x0036) / Center_Max_Accel(0x0039)，
+ * 由 drone_door_fsm 通过 Alg_SetM1CalibSpeed 注入。
+ * 缘由：M1 单边行程 1300mm 远长于门轴 1109mm，与门速度绑在一起不合理。 */
+static uint16_t s_m1_calib_pps   = 2000;
+static uint16_t s_m1_calib_accel = 1000;
 
 /* USER CODE END PV */
 
@@ -628,6 +635,19 @@ static uint32_t Calib_GroupSpeedLimit(uint8_t hw)
     return lim;
 }
 
+/* 取标定/回零本次运动要用的速度与加速度：
+ *   M1（归中轴）      → 归中自适应参数注入的独立值
+ *   M2/M3（门轴组）  → 业务开门/关门速度（to_end=false 取开门，true 取关门） */
+static uint16_t Calib_MoveSpeed(uint8_t hw, bool to_end)
+{
+    if (hw == 1U) return s_m1_calib_pps;
+    return to_end ? s_calib_to_end_pps : s_calib_to_origin_pps;
+}
+static uint16_t Calib_MoveAccel(uint8_t hw)
+{
+    return (hw == 1U) ? s_m1_calib_accel : s_calib_accel_pps;
+}
+
 /* 组内所有轴同时启动脉冲（同向同速） */
 static void Calib_DriveStart(uint8_t hw, bool direction, uint32_t pps)
 {
@@ -888,12 +908,12 @@ static void Alg_ProcessCalib(void)
         Calib_SaveParams(hw);
         if (cc->stage == CALIB_RETURN_ORIGIN_FOR_END) {
             cc->stage = CALIB_SEARCH_END;
-            Calib_StartSearch(hw, true, s_calib_to_end_pps, s_calib_accel_pps);
+            Calib_StartSearch(hw, true, Calib_MoveSpeed(hw, true), Calib_MoveAccel(hw));
             Calib_SetGroupState(hw, ALG_STATE_CALIB_END_SEARCH);
             printf("Axis %d origin confirmed, end search started\r\n", hw);
         } else if (cc->stage == CALIB_RETURN_ORIGIN_FOR_MOVE) {
             cc->stage = CALIB_MOVE_END;
-            Calib_StartPositionMove(hw, (int64_t)cc->end_pulse, s_calib_to_end_pps, s_calib_accel_pps);
+            Calib_StartPositionMove(hw, (int64_t)cc->end_pulse, Calib_MoveSpeed(hw, true), Calib_MoveAccel(hw));
             Calib_SetGroupState(hw, ALG_STATE_CALIB_TO_END);
             printf("Axis %d origin confirmed, move to end started\r\n", hw);
         }
@@ -987,12 +1007,12 @@ static void Alg_ProcessCalib(void)
             /* 下一次10ms周期才启动第二段，保证先停稳、清零，再从最小速度加速 */
             if (cc->stage == CALIB_RETURN_ORIGIN_FOR_END) {
                 cc->stage = CALIB_SEARCH_END;
-                Calib_StartSearch(hw, true, s_calib_to_end_pps, s_calib_accel_pps);
+                Calib_StartSearch(hw, true, Calib_MoveSpeed(hw, true), Calib_MoveAccel(hw));
                 Calib_SetGroupState(hw, ALG_STATE_CALIB_END_SEARCH);
                 printf("Axis %d origin confirmed, end search started\r\n", hw);
             } else if (cc->stage == CALIB_RETURN_ORIGIN_FOR_MOVE) {
                 cc->stage = CALIB_MOVE_END;
-                Calib_StartPositionMove(hw, (int64_t)cc->end_pulse, s_calib_to_end_pps, s_calib_accel_pps);
+                Calib_StartPositionMove(hw, (int64_t)cc->end_pulse, Calib_MoveSpeed(hw, true), Calib_MoveAccel(hw));
                 Calib_SetGroupState(hw, ALG_STATE_CALIB_TO_END);
                 printf("Axis %d origin confirmed, move to end started\r\n", hw);
             }
@@ -1080,10 +1100,10 @@ void Alg_CalibHome(uint8_t hw)
         return;
     }
     Calib_SetGroupHomeState(hw, AXIS_HOME_HOMING);   /* 回零状态：回零中 */
-    Calib_StartSearch(hw, Calib_HomeSearchDir(hw), s_calib_to_origin_pps, s_calib_accel_pps);
+    Calib_StartSearch(hw, Calib_HomeSearchDir(hw), Calib_MoveSpeed(hw, false), Calib_MoveAccel(hw));
     Calib_SetGroupState(hw, ALG_STATE_CALIB_HOME);
     printf("Axis %d origin search started: speed=%u accel=%u\r\n",
-           hw, (unsigned)s_calib_to_origin_pps, (unsigned)s_calib_accel_pps);
+           hw, (unsigned)Calib_MoveSpeed(hw, false), (unsigned)Calib_MoveAccel(hw));
 }
 
 void Alg_CalibCalibrateEnd(uint8_t hw)
@@ -1122,7 +1142,7 @@ void Alg_CalibCalibrateEnd(uint8_t hw)
         Calib_SetGroupState(hw, ALG_STATE_IDLE);
         return;
     }
-    Calib_StartSearch(hw, Calib_HomeSearchDir(hw), s_calib_to_origin_pps, s_calib_accel_pps);
+    Calib_StartSearch(hw, Calib_HomeSearchDir(hw), Calib_MoveSpeed(hw, false), Calib_MoveAccel(hw));
     Calib_SetGroupState(hw, ALG_STATE_CALIB_TO_ORIGIN);
     printf("Axis %d end calibration: returning to origin\r\n", hw);
 }
@@ -1148,7 +1168,7 @@ void Alg_CalibMoveToEnd(uint8_t hw)
         Calib_SetGroupState(hw, ALG_STATE_IDLE);
         return;
     }
-    Calib_StartSearch(hw, Calib_HomeSearchDir(hw), s_calib_to_origin_pps, s_calib_accel_pps);
+    Calib_StartSearch(hw, Calib_HomeSearchDir(hw), Calib_MoveSpeed(hw, false), Calib_MoveAccel(hw));
     Calib_SetGroupState(hw, ALG_STATE_CALIB_TO_ORIGIN);
     printf("Axis %d move-to-end: returning to origin\r\n", hw);
 }
@@ -1189,6 +1209,18 @@ void Alg_SetCalibMotionParams(uint16_t to_origin_pps, uint16_t to_end_pps, uint1
     if (to_origin_pps >= ALG_MIN_SPEED)        s_calib_to_origin_pps = to_origin_pps;
     if (to_end_pps    >= ALG_MIN_SPEED)        s_calib_to_end_pps    = to_end_pps;
     if (accel_pps     >= ALG_MIN_ACCELERATION) s_calib_accel_pps     = accel_pps;
+}
+
+/**
+ * @brief  注入 M1 归中轴标定/回零的搜索速度与加速度（只影响 M1）
+ * @param  pps       搜索速度 PPS（= Center_Freq_High 0x0036）
+ * @param  accel_pps 搜索加速度 PPS/s（= Center_Max_Accel 0x0039）
+ * @note   M1 行程远长于门轴，需要独立于门速度调；未调用时用内置默认 2000/1000。
+ */
+void Alg_SetM1CalibSpeed(uint16_t pps, uint16_t accel_pps)
+{
+    if (pps       >= ALG_MIN_SPEED)        s_m1_calib_pps   = pps;
+    if (accel_pps >= ALG_MIN_ACCELERATION) s_m1_calib_accel = accel_pps;
 }
 
 /**

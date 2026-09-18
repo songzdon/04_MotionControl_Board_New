@@ -94,6 +94,14 @@ void DroneDoorFSM_Init(void)
                              c->user_door_close_speed_pps,
                              c->user_door_accel_pps_s);
 
+    /* M1 标定/回零速度：复用归中自适应参数，与门轴解耦（M1 行程远长于门轴） */
+    {
+        uint16_t m1_pps = 2000, m1_acc = 1000;
+        if (ParamStorage_Read(PARAM_ID_CENTER_FREQ_HIGH, &val, sizeof(val)) == STORAGE_OK) m1_pps = val;
+        if (ParamStorage_Read(PARAM_ID_CENTER_MAX_ACCEL, &val, sizeof(val)) == STORAGE_OK) m1_acc = val;
+        Alg_SetM1CalibSpeed(m1_pps, m1_acc);
+    }
+
     LOG_INI("Drone Door FSM facade initialized");
 }
 
@@ -317,11 +325,19 @@ void DroneDoorFSM_ReloadMotionParams(void)
     Alg_SetCalibMotionParams(c->user_door_open_speed_pps,
                              c->user_door_close_speed_pps,
                              c->user_door_accel_pps_s);
+
+    /* M1 标定/回零速度：复用归中自适应参数 Center_Freq_High / Center_Max_Accel */
+    uint16_t m1_pps = 2000, m1_acc = 1000;
+    if (ParamStorage_Read(PARAM_ID_CENTER_FREQ_HIGH, &val, sizeof(val)) == STORAGE_OK) m1_pps = val;
+    if (ParamStorage_Read(PARAM_ID_CENTER_MAX_ACCEL, &val, sizeof(val)) == STORAGE_OK) m1_acc = val;
+    Alg_SetM1CalibSpeed(m1_pps, m1_acc);
+
     printf("Motion params reloaded: open=%upps, close=%upps, accel=%upps/s, "
-           "push=%upps, home=%upps, max=%u/%u/%u\r\n",
+           "push=%upps, home=%upps, max=%u/%u/%u, M1calib=%u/%u\r\n",
            c->user_door_open_speed_pps, c->user_door_close_speed_pps, c->user_door_accel_pps_s,
            c->center_push_speed_pps, c->home_search_speed_pps,
-           c->motor_max_speed[0], c->motor_max_speed[1], c->motor_max_speed[2]);
+           c->motor_max_speed[0], c->motor_max_speed[1], c->motor_max_speed[2],
+           m1_pps, m1_acc);
 }
 
 void DroneDoorFSM_GetMotionParams(uint16_t *open_speed_pps, uint16_t *close_speed_pps,

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Drone Nest 上位机 · Web Serial</title>
+<title>无人机机巢运控系统上位机 · Web Serial</title>
 <style>
 :root {
   --bg: #eef1f5;
@@ -256,7 +256,7 @@ main { max-width: 1240px; margin: 72px auto 0; padding: 16px; }
 <body>
 
 <header>
-  <div class="brand"><span class="logo">D</span><span class="title">Drone Nest 上位机</span></div>
+  <div class="brand"><span class="logo">D</span><span class="title">机巢运控系统 上位机</span></div>
   <div class="conn"><span class="dot" id="connDot"></span><span class="txt" id="connText">未连接</span></div>
   <div class="btns">
     <button id="btnConnect" class="primary" onclick="connect()">连接串口</button>
@@ -880,6 +880,8 @@ function buildAdvParams() {
       syncHint = '<div class="hint">开门/关门速度同时是标定与回零路径的速度来源（改完立即生效）；M2/M3 最大速度取两者较小值同步到两轴</div>';
     } else if (g.title.indexOf('· M2') >= 0 || g.title.indexOf('· M3') >= 0) {
       syncHint = '<div class="hint">M2/M3 并联驱动同一机构：保存时固件会同时写入另一轴，两轴 4 项保持完全一致（无需分别保存）</div>';
+    } else if (g.title === '归中自适应') {
+      syncHint = '<div class="hint">「高速接近」同时用作 M1 标定/回零的搜索速度，「加减速斜率」用作其加速度（M1 与门轴速度已解耦）；「空载保护上限」是归中唯一的推进上限兜底</div>';
     } else if (g.title === '系统与电机') {
       syncHint = '<div class="hint">M2/M3 默认速度・默认方向・最大速度・加速度会自动同步到另一轴（最大速度取两者较小值）</div>';
     }

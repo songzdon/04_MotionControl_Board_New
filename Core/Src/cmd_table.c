@@ -525,11 +525,12 @@ static void cmd_param_set(int argc, char **argv)
         if (id >= PARAM_ID_M1_ORIGIN_PULSE && id <= PARAM_ID_M3_CALIB_FLAGS) {
             Alg_CalibReloadParams(0);
         }
-        /* 运动参数（开门/关门/加减速/归中推出/回零搜索/各轴最大速度）改动后立即生效：
-         * 开门/关门速度同时是标定/回零路径的速度来源，不重载会导致两边不一致 */
+        /* 运动参数改动后立即生效：开门/关门速度同时是门轴标定/回零的速度来源；
+         * 归中高速接近与加减速斜率同时是 M1 标定/回零的速度来源 */
         if (id == PARAM_ID_DOOR_SPEED || id == PARAM_ID_DOOR_CLOSE_SPEED || id == PARAM_ID_ACCELERATION ||
             id == PARAM_ID_CENTER_PUSH_SPEED || id == PARAM_ID_HOME_SEARCH_SPEED ||
-            id == PARAM_ID_MOTOR1_MAX_SPEED || id == PARAM_ID_MOTOR2_MAX_SPEED || id == PARAM_ID_MOTOR3_MAX_SPEED) {
+            id == PARAM_ID_MOTOR1_MAX_SPEED || id == PARAM_ID_MOTOR2_MAX_SPEED || id == PARAM_ID_MOTOR3_MAX_SPEED ||
+            id == PARAM_ID_CENTER_FREQ_HIGH || id == PARAM_ID_CENTER_MAX_ACCEL) {
             DroneDoorFSM_ReloadMotionParams();
         }
     } else {

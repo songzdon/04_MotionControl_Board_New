@@ -206,6 +206,13 @@ void Alg_CalibSavePosition(uint8_t hw_axis);
 void Alg_SetCalibMotionParams(uint16_t to_origin_pps, uint16_t to_end_pps, uint16_t accel_pps);
 
 /**
+ * @brief  注入 M1 归中轴标定/回零的搜索速度与加速度（只影响 M1，与门轴解耦）
+ * @param  pps       搜索速度 PPS（= Center_Freq_High 0x0036）
+ * @param  accel_pps 搜索加速度 PPS/s（= Center_Max_Accel 0x0039）
+ */
+void Alg_SetM1CalibSpeed(uint16_t pps, uint16_t accel_pps);
+
+/**
  * @brief  从 Flash 重新加载标定参数到 RAM（立即生效，无需重启）
  * @param  hw_axis 0=全部轴；1~3=指定轴
  * @note   供 param_set 直接改写 Flash 后调用：只刷新标定数据（速度/加速度/坐标/标志），
