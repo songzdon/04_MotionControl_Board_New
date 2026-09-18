@@ -451,8 +451,9 @@ async function openPort(p) {
   writer = port.writable.getWriter();
   setConn('on', '已连接');
   addLog('SYS', '串口已连接');
-  send('list_params');
-  readLoop();
+  readLoop();                  /* 先启动接收，避免响应早于读取就绪 */
+  send('list_params');         /* 自动拉取全部参数，填满「高级参数」各卡片（避免全 0 直接保存） */
+  addLog('SYS', '已请求全部参数（高级参数卡片将自动填充）');
 }
 async function disconnect() {
   manualDisconnect = true;
@@ -836,7 +837,7 @@ const ADV_GROUPS = [
     { id: '0x003A', name: 'LOW 超时',       unit: 'ms',    min: 0,   max: 60000 },
     { id: '0x0041', name: 'HIGH 超时',      unit: 'ms',    min: 0,   max: 60000 },
     { id: '0x0042', name: 'MID 超时',       unit: 'ms',    min: 0,   max: 60000 },
-    { id: '0x003B', name: '空载保护上限',   unit: 'pulse', min: 0,   max: 2147483647 },
+    { id: '0x003B', name: '空载保护上限',   unit: 'pulse', min: 1000, max: 2147483647 },
     { id: '0x0040', name: '原点有效标志',   unit: '0/1',   min: 0,   max: 1 },
   ]},
   { title: '系统与电机', params: [
